@@ -2,7 +2,7 @@
 
 買い出しで頼まれた物をまとめて、1人ずつの金額を計算するWebアプリです。
 
-https://munema.github.io/tsuide/
+https://tsuidebuy.com/
 
 ## 使い方
 
