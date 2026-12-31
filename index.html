@@ -66,6 +66,8 @@ h2{font-size:15px;font-weight:900}
 .go{width:100%;text-align:left;border:0;background:none;padding:10px 0;justify-content:space-between}
 #toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top,0px));pointer-events:none;white-space:pre-line;transform:translateX(-50%);width:max-content;max-width:min(88vw,420px);background:var(--ink);color:#fff;border-radius:14px;padding:12px 18px;font-size:15px;font-weight:700;box-shadow:0 6px 20px #0004;z-index:9}
 #toast:empty{display:none}
+.next{display:grid;gap:12px;margin:6px -24px 0;padding:24px;border-top:1.5px solid var(--line)}
+.big{display:flex;align-items:center;gap:14px;width:100%;min-height:72px;padding:10px 18px;border:2px solid var(--ink);border-radius:18px;background:var(--y);color:var(--ink);text-align:left;box-shadow:0 4px 0 var(--ink)}.big b{flex:1;font-size:clamp(17px,5vw,20px);font-weight:900;line-height:1.3}.big svg{flex:none}.big:active{transform:translateY(3px);box-shadow:0 1px 0 var(--ink)}
 #net{position:sticky;top:0;z-index:8;max-width:480px;margin:0 auto;background:var(--ink);color:#fff;font-size:14px;font-weight:700;line-height:1.5;padding:8px 24px}#net:empty{display:none}
 .pay{padding:16px 0;border-bottom:1.5px solid var(--line);display:flex;flex-direction:column;gap:6px}
 .pay .yen{font-size:27px;font-weight:900;line-height:1.2}
@@ -119,6 +121,8 @@ const localInput = t => { const d = new Date(t); return `${d.getFullYear()}-${pa
 let toastT; const toast = s => { toastEl.textContent = s; clearTimeout(toastT); toastT = setTimeout(() => toastEl.textContent = '', 4500); };
 const line = text => 'https://line.me/R/share?text=' + encodeURIComponent(text);
 const arrow = '<svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const plusI = '<svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26"><path d="M12 4v16M4 12h16" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg>';
+const listI = '<svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26"><path d="M3.5 7l2 2 3.5-4M3.5 17l2 2 3.5-4M13 7.5h8M13 17.5h8" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const backI = '<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const box = on => `<svg class="box" aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="6" fill="#fff" stroke="#1b1a17" stroke-width="2"/>${on ? '<path d="M7 12.5l3.5 3.5L17 8" fill="none" stroke="#1b1a17" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>' : ''}</svg>`;
 const stepper = (a, x, n, name) => `<div class="step"><button type="button" data-a="${a}" data-x="${esc(x)}" data-d="-1" aria-label="${esc(name)}を減らす">−</button><output aria-live="polite">${n}</output><button type="button" data-a="${a}" data-x="${esc(x)}" data-d="1" aria-label="${esc(name)}を増やす">＋</button></div>`;
@@ -329,7 +333,7 @@ function go(name, o = {}, how = 'push') {
   const msg = leave(), prev = how === 'push' ? at() : history.state?.prev; if (how === 'push' && cur?.panel) how = 'replace';
   view = { name, ...o, off: [] }; later = false; if (o.id && rec(o.id)) setRec(o.id, { at: Date.now() }); form = { ...blank(), ...(name === 'ask' && !o.hand && get('f.' + o.id, null)) }; shop = closed();
   if (how !== 'none') {
-    const { msg, sure, twin, off, ...st } = view; mark(how, { ...st, prev }, HERE + (view.id ? '#' + view.id : ''));
+    const { sure, twin, off, ...st } = view; mark(how, { ...st, prev }, HERE + (view.id ? '#' + view.id : ''));
   }
   if (name === 'ask' && !o.hand) { const l = read(o.id); view.who = (l && mineOf(l)?.who) || get('name', ''); }
   watch(o.id); draw(); scrollTo(0, 0); if (msg) toast(msg); if (name === 'home') catchUp();
@@ -338,7 +342,6 @@ const mineOf = l => l.reqs.find(r => r.rid === meOf(l.id));
 const enter = (id, how) => read(id) ? go(own(id) ? 'shop' : 'ask', { id }, how) : go('load', { id }, how); // URLから開く
 function restore(st) {
   if (st.name === 'load' || st.id && !read(st.id)) return enter(st.id, 'replace');
-  if (st.name === 'share') st = { ...st, msg: inviteText(read(st.id)) };
   const { name, prev, panel, ...o } = st; go(name, o, 'none');
 }
 async function catchUp() { // ホームに並ぶリストを新しくする
@@ -361,7 +364,7 @@ function recentHtml() {
   const ls = lists();
   const state = l => { const t = todoOf(l).length, p = peopleOf(l).filter(x => !x.mine && x.open), n = l.reqs.reduce((a, r) => a + live(r.items).length, 0); return t ? `残り${t}品` : p.length ? [[p.filter(x => x.due > 0 || x.lack), 'から受け取る'], [p.filter(x => x.due < 0), 'に返す']].filter(([a]) => a.length).map(([a, w]) => `${a.length}人${w} ${yen(Math.abs(a.reduce((y, x) => y + x.due, 0)))}`).join('・') : l.buys.length ? '精算済み' : n ? '' : '注文なし'; };
   const sub = ({ own, l }) => { if (own) return [state(l), dueLabel(l.due)]; const p = peopleOf(l).find(x => x.rid === meOf(l.id)), r = mineOf(l), n = r ? live(r.items).length : 0; return [`${san(l.me)}が買う`, p && (p.sum || p.lack) ? '支払い ' + yen(p.sum) + (p.got === p.sum ? '（済み）' : '') : n ? `注文${n}品` : '注文なし']; };
-  return ls.length ? `<h2>最近のリスト</h2>${ls.map(x => `<button class="item go" data-a="open" data-id="${esc(x.l.id)}"><div><b>${esc(x.l.place)}</b><small>${esc(sub(x).filter(Boolean).join('・'))}</small></div>${arrow}</button>`).join('')}<h2 style="margin-top:22px;font-size:18px">新規作成</h2>` : '';
+  return ls.length ? `<h2>最近のリスト<span class="note" style="font-weight:500">（自分だけに表示）</span></h2>${ls.map(x => `<button class="item go" data-a="open" data-id="${esc(x.l.id)}"><div><b>${esc(x.l.place)}</b><small>${esc(sub(x).filter(Boolean).join('・'))}</small></div>${arrow}</button>`).join('')}<h2 style="margin-top:22px;font-size:18px">新規作成</h2>` : '';
 }
 const recent = () => { if ($('recent')) $('recent').innerHTML = recentHtml(); };
 const V = {
@@ -379,11 +382,9 @@ const V = {
   share() {
     const l = read(view.id); if (!l) return V.none();
     return `<header><button class="back" data-a="shop">${backI}リストへ</button><h1 style="font-size:28px;margin-top:4px">${view.fresh ? 'リストを作成しました' : 'URLを送る'}</h1><p style="margin-top:4px;font-size:15px;font-weight:700">URLを送ると、友だちも注文を書き込めます</p></header><main>
-    <div class="f"><label for="url">リストのURL</label><div class="row" style="gap:8px"><input id="url" readonly value="${esc(urlOf(l.id))}" style="flex:1;font-size:15px;text-overflow:ellipsis"><button class="pill" data-a="copyUrl" style="min-height:52px;border-radius:12px">コピー</button></div></div>
-    <div class="f"><label for="msg">LINEで送るメッセージ</label><textarea id="msg">${esc(view.msg)}</textarea><p class="note">末尾にURLが付きます</p></div>
-    <a class="main" id="send" href="#">LINEで送る</a>${navigator.share ? '<button class="sub" data-a="shareUrl">ほかのアプリで送る</button>' : ''}
-    <div class="soft"><p>URLを知っている人は、誰でもリストを見て書き込めます。</p></div>
-    <div><button class="item go" data-a="self"><b>${own(l.id) ? '自分の分を追加' : '自分の注文を書く'}</b>${arrow}</button><button class="item go" data-a="shop"><b>リストを見る</b>${arrow}</button></div></main>`;
+    <div class="f"><label for="url">リストのURL</label><div class="row" style="gap:8px"><input id="url" readonly value="${esc(urlOf(l.id))}" style="flex:1;font-size:15px;text-overflow:ellipsis"><button class="pill" data-a="copyUrl" style="min-height:52px;border-radius:12px">コピー</button></div><p class="note">URLを知っている人は、誰でもリストを見て書き込めます。</p></div>
+    <a class="main" id="send" href="${esc(line(lineUrl(l.id)))}">LINEで送る</a>${navigator.share ? '<button class="sub" data-a="shareUrl">ほかのアプリで送る</button>' : ''}
+    <div class="next"><button class="big" data-a="self">${plusI}<b>${own(l.id) ? '自分の分を追加' : '自分の注文を書く'}</b>${arrow}</button><button class="big" data-a="shop">${listI}<b>リストを見る</b>${arrow}</button></div></main>`;
   },
   ask() {
     const l = read(view.id); if (!l) return V.none();
@@ -463,8 +464,6 @@ function othersHtml() {
 }
 
 /* ---------- 送る文面 ---------- */
-const inviteText = l => `${own(l.id) ? '' : san(l.me) + 'が'}${l.place}に行くので、ほしいものがあれば${l.due ? when(l.due) + 'までに' : ''}下のURLから書いてください。`;
-const askText = l => ($('msg')?.value ?? view.msg).trim() + '\n' + lineUrl(l.id);
 const urlIn = s => (s.match(/https:\/\/[^\s　]+/i) || [''])[0];
 const needNick = () => { const s = form.item.trim(), u = urlIn(s); return !!u && !s.replace(u, '').trim(); };
 function pending() {
@@ -494,10 +493,9 @@ function draw() {
   app.innerHTML = V[view.name](); glow.clear();
   const l = view.id && read(view.id); document.title = l ? `${l.place}の買い物リスト - ついでに` : 'ついでに - 買い出しの注文リスト';
   if (view.name === 'home') dueText();
-  sendBar(); over();
+  over();
 }
 function dueText() { const t = dueAt(); $('dueText').textContent = Number.isNaN(t) ? '日時を指定してください' : t ? dueLabel(t) : ''; }
-function sendBar() { const l = view.name === 'share' && read(view.id); if (l) $('send').href = line(askText(l)); }
 function over() {
   const e = $('over'); if (!e) return;
   const v = digits(shop.price), t = shop.open && !shop.split && todoOf(read(view.id)).find(x => x.k === shop.open);
@@ -562,15 +560,15 @@ const act = {
     if (!me) { toast('名前を入力してください'); return $('me').focus(); }
     const id = uid() + uid() + uid() + uid(), d = { place, me, due, made: Date.now() };
     setRec(id, { own: true, at: Date.now(), d }); send(id, { '': d }); set('name', me);
-    go('share', { id, fresh: true, msg: inviteText(read(id)) });
+    go('share', { id, fresh: true });
     if (!canSave) toast('このブラウザには履歴が残りません。URLをコピーして控えてください');
   },
-  share: () => { const l = read(view.id); go('share', { id: l.id, msg: inviteText(l) }); },
+  share: () => { go('share', { id: view.id }); },
   shop: () => backTo('shop', { id: view.id }),
   settle: () => go('settle', { id: view.id }),
   self: () => own(view.id) ? go('ask', { id: view.id, hand: true, who: read(view.id).me }) : backTo('ask', { id: view.id }),
   copyUrl: () => copy(urlOf(view.id), 'URLをコピーしました'),
-  shareUrl: async () => { try { await navigator.share({ title: document.title, text: $('msg').value.trim(), url: urlOf(view.id) }); } catch (e) { if (e.name !== 'AbortError') copy(urlOf(view.id), 'URLをコピーしました'); } },
+  shareUrl: async () => { try { await navigator.share({ url: urlOf(view.id) }); } catch (e) { if (e.name !== 'AbortError') copy(urlOf(view.id), 'URLをコピーしました'); } },
   pick: b => { view.other = false; view.who = b.dataset.n; sync(); draw(); },
   pickOther: () => { view.other = true; view.who = ''; sync(); draw(); $('who').focus(); },
   q: b => { form.t.q = 1; form.q = int(form.q + +b.dataset.d, 1, 99); showForm(); saveForm(); },
@@ -664,7 +662,6 @@ app.addEventListener('input', e => {
   const v = e.target.value;
   ({ item: () => { form.item = v; sync(); }, nick: () => { form.nick = v; sync(); }, max: () => { form.t.max = 1; form.max = v; }, who: () => { view.who = v; view.apart = false; if (view.hand) sync(); }, price: () => { shop.price = v; over(); }, alt: () => { shop.alt = v; over(); }, at: () => { make.at = v; dueText(); } })[e.target.id]?.();
   saveForm();
-  sendBar();
 });
 // 確定キーではキーボードを閉じるだけ。追加や購入は必ずボタンで
 app.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && e.target.tagName === 'INPUT') { e.preventDefault(); e.target.blur(); } });
