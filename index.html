@@ -3,11 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ついでに - 買い出しの注文リスト</title>
-<meta name="claude:search" content="買い出しで頼まれた物をリンクで集め、店で金額を入れて、1人ずつの金額を出すWebアプリ。黄色と黒の値札風の見た目。頼まれ買い、代理購入、割り勘の取りまとめ。">
-<meta name="description" content="買い出しで頼まれた物をまとめて、1人ずつの金額を計算できます。会員登録は不要です。">
+<title>買い出しリストを共有して立て替え精算｜ついでに（無料・登録不要）</title>
+<meta name="description" content="友だちや家族に頼まれた買い物を、URLを送るだけで1つのリストに。店で金額を入れると、1人ずつの支払いを自動で計算します。コストコなどのまとめ買いに。無料、会員登録不要。">
+<link rel="canonical" href="https://tsuidebuy.com/">
 <meta property="og:title" content="買い出しの注文リスト">
-<meta property="og:description" content="買ってきてほしいものをまとめるリスト。会員登録は不要です。">
+<meta property="og:description" content="買ってきてほしいものを書くリスト。会員登録は不要です。">
+<meta property="og:locale" content="ja_JP">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ついでに">
 <meta property="og:image" content="https://tsuidebuy.com/ogp.png">
@@ -15,10 +16,15 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="買い物かごの絵と「買い出しの注文をまとめるリスト」の文字">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#ffd51e">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/icon.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="ついでに">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://tsuidebuy.com/#site","url":"https://tsuidebuy.com/","name":"ついでに","alternateName":["ついでに 買い出しリスト","tsuidebuy"],"inLanguage":"ja"},{"@type":"WebApplication","@id":"https://tsuidebuy.com/#app","url":"https://tsuidebuy.com/","name":"ついでに","description":"友だちや家族に頼まれた買い物を、URLを送るだけで1つのリストに。店で金額を入れると、1人ずつの支払いを自動で計算します。コストコなどのまとめ買いに。無料、会員登録不要。","image":"https://tsuidebuy.com/ogp.png","applicationCategory":"ShoppingApplication","operatingSystem":"iOS, Android, Windows, macOS","browserRequirements":"JavaScriptが必要","inLanguage":"ja","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"JPY"},"featureList":["URLで買い出しリストを共有","友だちが注文を書き込める","1人ずつの支払い金額を自動で計算","商品ごとの割り勘"]}]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap">
 <style>
 :root{color-scheme:light;--y:#ffd51e;--ink:#1b1a17;--sub:#5b574c;--soft:#f4f2ea;--line:#dcd8cb}
@@ -68,6 +74,10 @@ h2{font-size:15px;font-weight:900}
 #toast:empty{display:none}
 .next{display:grid;gap:12px;margin:6px -24px 0;padding:24px;border-top:1.5px solid var(--line)}
 .big{display:flex;align-items:center;gap:14px;width:100%;min-height:72px;padding:10px 18px;border:2px solid var(--ink);border-radius:18px;background:var(--y);color:var(--ink);text-align:left;box-shadow:0 4px 0 var(--ink)}.big b{flex:1;font-size:clamp(17px,5vw,20px);font-weight:900;line-height:1.3}.big svg{flex:none}.big:active{transform:translateY(3px);box-shadow:0 1px 0 var(--ink)}
+.big.w{background:#fff}
+#about{max-width:480px;margin:0 auto;background:var(--soft);padding:34px 24px 44px;line-height:1.7}#about h2{font-size:20px;margin:34px 0 10px}#about h2:first-child{margin-top:0}
+#about ol,#about ul{margin:0;padding-left:1.4em}#about li{margin:7px 0}#about li::marker{font-weight:900}
+#about details{border-bottom:1.5px solid var(--line)}#about summary{padding:13px 0;font-weight:700;cursor:pointer}#about details p{padding:0 0 15px}
 #net{position:sticky;top:0;z-index:8;max-width:480px;margin:0 auto;background:var(--ink);color:#fff;font-size:14px;font-weight:700;line-height:1.5;padding:8px 24px}#net:empty{display:none}
 .pay{padding:16px 0;border-bottom:1.5px solid var(--line);display:flex;flex-direction:column;gap:6px}
 .pay .yen{font-size:27px;font-weight:900;line-height:1.2}
@@ -96,14 +106,39 @@ ul{margin:4px 0 0;padding-left:1.3em;line-height:1.7}
 </head>
 <body>
 <div id="net" role="status"></div>
-<div id="app"></div>
+<div id="app"><header><div class="brand">ついでに</div><h1>買い出しの注文をまとめるリスト</h1><p>URLを送ると、友だちも注文を書き込めます</p></header></div>
+<section id="about">
+<h2>使い方</h2>
+<ol>
+<li>リストを作って、URLを友だちや家族に送る</li>
+<li>友だちがURLを開いて、ほしいものを書く</li>
+<li>店で買ったものに金額を入れる</li>
+<li>1人ずつの金額が出るので、立て替えた分を精算する</li>
+</ol>
+<h2>こんなときに</h2>
+<ul>
+<li>コストコや業務スーパーのまとめ買いで、友だちの分も頼まれた</li>
+<li>遠くの店やイベントの物販で、代わりに買うものが多い</li>
+<li>職場の買い出しで、誰が何を頼んだかわからなくなる</li>
+<li>バーベキューや鍋の材料を買って、あとで割り勘にしたい</li>
+</ul>
+<h2>よくある質問</h2>
+<details><summary>無料で使えますか？</summary><p>無料です。会員登録も、アプリのインストールもいりません。</p></details>
+<details><summary>友だちも登録が必要ですか？</summary><p>いりません。URLを開いて名前を書けば、すぐ注文できます。</p></details>
+<details><summary>リストは誰でも見られますか？</summary><p>見られるのは、リストのURLを知っている人だけです。URLを知っている人は書き込みもできるので、送る相手に気をつけてください。</p></details>
+<details><summary>割り勘もできますか？</summary><p>できます。商品ごとに割り勘する人を選ぶと、1円単位の端数まで割り振ります。</p></details>
+<details><summary>売り切れや、高かったときはどうなりますか？</summary><p>注文するときに「似たものでOK」と上限金額を選べます。買わなかった商品は、友だちの画面にもそう表示されます。</p></details>
+<details><summary>お金の受け取りもできますか？</summary><p>支払いの機能はありません。1人ずつの金額をLINEで送れるので、現金や送金アプリで受け取ってください。</p></details>
+<details><summary>店で電波が悪くても使えますか？</summary><p>リストを開いた画面のままなら使えます。変更はスマホに残り、電波が戻ると自動で送られます。</p></details>
+<details><summary>書いた内容はどこに保存されますか？</summary><p>GoogleのFirebaseに保存します。リストを作った人は、いつでも削除できます。</p></details>
+</section>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript>JavaScriptを有効にしてください。</noscript>
 <script>
 {
 /* ---------- 小さな道具 ---------- */
 const DB = 'https://tsuidebuy-default-rtdb.asia-southeast1.firebasedatabase.app'; // 保存先（Firebase Realtime Database）
-const HERE = location.pathname;
+const HERE = location.pathname, TITLE = document.title;
 const urlOf = id => location.origin + HERE + '#' + id;
 const lineUrl = id => location.origin + HERE + '?openExternalBrowser=1#' + id; // LINE内ではなく普段のブラウザで開かせる
 const app = document.getElementById('app'), toastEl = document.getElementById('toast');
@@ -123,6 +158,8 @@ const line = text => 'https://line.me/R/share?text=' + encodeURIComponent(text);
 const arrow = '<svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const plusI = '<svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26"><path d="M12 4v16M4 12h16" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg>';
 const listI = '<svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26"><path d="M3.5 7l2 2 3.5-4M3.5 17l2 2 3.5-4M13 7.5h8M13 17.5h8" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const sendI = '<svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26"><path d="M12 15V3.5M7.5 7.5L12 3l4.5 4.5M5 12v8.5h14V12" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const big = (a, icon, text, w = '') => `<button class="big${w}" data-a="${a}">${icon}<b>${text}</b>${arrow}</button>`;
 const backI = '<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const box = on => `<svg class="box" aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="6" fill="#fff" stroke="#1b1a17" stroke-width="2"/>${on ? '<path d="M7 12.5l3.5 3.5L17 8" fill="none" stroke="#1b1a17" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>' : ''}</svg>`;
 const stepper = (a, x, n, name) => `<div class="step"><button type="button" data-a="${a}" data-x="${esc(x)}" data-d="-1" aria-label="${esc(name)}を減らす">−</button><output aria-live="polite">${n}</output><button type="button" data-a="${a}" data-x="${esc(x)}" data-d="1" aria-label="${esc(name)}を増やす">＋</button></div>`;
@@ -384,7 +421,7 @@ const V = {
     return `<header><button class="back" data-a="shop">${backI}リストへ</button><h1 style="font-size:28px;margin-top:4px">${view.fresh ? 'リストを作成しました' : 'URLを送る'}</h1><p style="margin-top:4px;font-size:15px;font-weight:700">URLを送ると、友だちも注文を書き込めます</p></header><main>
     <div class="f"><label for="url">リストのURL</label><div class="row" style="gap:8px"><input id="url" readonly value="${esc(urlOf(l.id))}" style="flex:1;font-size:15px;text-overflow:ellipsis"><button class="pill" data-a="copyUrl" style="min-height:52px;border-radius:12px">コピー</button></div><p class="note">URLを知っている人は、誰でもリストを見て書き込めます。</p></div>
     <a class="main" id="send" href="${esc(line(lineUrl(l.id)))}">LINEで送る</a>${navigator.share ? '<button class="sub" data-a="shareUrl">ほかのアプリで送る</button>' : ''}
-    <div class="next"><button class="big" data-a="self">${plusI}<b>${own(l.id) ? '自分の分を追加' : '自分の注文を書く'}</b>${arrow}</button><button class="big" data-a="shop">${listI}<b>リストを見る</b>${arrow}</button></div></main>`;
+    <div class="next">${big('self', plusI, own(l.id) ? '自分の分を追加' : '自分の注文を書く')}${big('shop', listI, 'リストを見る')}</div></main>`;
   },
   ask() {
     const l = read(view.id); if (!l) return V.none();
@@ -400,7 +437,7 @@ const V = {
     <div class="row"><div class="l" id="ol" style="flex:none">売り切れの場合</div><div class="seg" role="group" aria-labelledby="ol" style="width:232px">${['買わない', '似たものでOK'].map((s, i) => `<button type="button" data-a="out" data-i="${i}" aria-pressed="${form.out === i}">${s}</button>`).join('')}</div></div>
     <div class="row" id="capRow" ${form.cap ? '' : 'hidden'}><label for="max">上限金額（1個）</label><input id="max" inputmode="numeric" placeholder="なし" value="${esc(form.max)}" style="width:128px;flex:none;text-align:right"></div><button class="txt" type="button" data-a="cap" style="margin:-6px 0" ${form.cap ? 'hidden' : ''}>上限金額を設定</button>
     <button class="${hand ? 'sub' : 'main'}" type="button" data-a="add">${hand ? '追加' : '注文する'}</button>
-    ${hand ? '' : `<div id="others">${othersHtml()}</div><div><button class="item go" data-a="shop"><b>リスト全体を見る</b>${arrow}</button><button class="item go" data-a="home"><b>自分もリストを作る</b>${arrow}</button></div>`}</main>`;
+    ${hand ? '' : `<div id="others">${othersHtml()}</div><div class="next">${big('shop', listI, 'リスト全体を見る')}${big('home', plusI, '自分もリストを作る', ' w')}</div>`}</main>`;
   },
   shop() {
     const l = read(view.id), mine = own(view.id); if (!l) return V.none();
@@ -408,12 +445,12 @@ const V = {
     return `<header style="padding-bottom:16px"><button class="back" data-a="${mine ? 'home' : 'self'}">${backI}${mine ? 'ホーム' : '自分の注文へ'}</button><div class="row" style="align-items:baseline"><h1 style="font-size:20px">${esc(l.place)}</h1><div style="font-size:25px;font-weight:900;flex:none">${n ? todo.length ? '残り' + todo.length + '品' : '買い物完了' : ''}</div></div>
     ${n ? `<div aria-hidden="true" style="display:flex;gap:4px;margin-top:8px">${Array.from({ length: n }, (_, i) => `<i style="flex:1;height:10px;border-radius:5px;background:${i < done.length ? '#1b1a17' : '#fff'}"></i>`).join('')}</div>` : ''}</header>
     <main style="padding-top:0;gap:0">
-    ${n ? '' : `<div style="padding:36px 0 26px;text-align:center"><p style="font-size:19px;font-weight:900">まだ注文がありません</p><p class="note" style="margin-top:6px">URLを送ると、友だちが書き込めます</p><button class="main" data-a="share" style="margin-top:18px">URLを送る</button></div>`}
+    ${n || gone.length ? '' : `<div style="padding:36px 0 28px;text-align:center"><p style="font-size:19px;font-weight:900">まだ注文がありません</p><p class="note" style="margin-top:6px">URLを送ると、友だちが書き込めます</p><button class="main" data-a="share" style="margin-top:18px">URLを送る</button></div>`}
     ${todo.map(t => { const op = shop.open === t.k, q = t.people.reduce((a, p) => a + p.q, 0); return `<div class="it${t.people.some(p => glow.has(p.rid + '|' + t.k)) ? ' new' : ''}"${op ? ' id="now"' : ''}><button data-a="toggle" data-k="${esc(t.k)}" aria-expanded="${op}"><span aria-hidden="true" class="sq"></span><span style="flex:1"><span class="nm">${esc(label(t))}</span>${t.people.map(p => `<span class="by">${esc(p.who)} ${p.q}個${cond(p) ? '　' + esc(cond(p)) : ''}</span>`).join('')}</span><span class="ct">${q}<small>個</small></span></button>${op ? panel(l, t) : ''}</div>`; }).join('')}
     ${done.length ? `<h2 style="padding:16px 0 4px">済んだ商品<span class="note" style="font-weight:500">（押すと編集）</span></h2>${done.map(d => { const op = shop.edit === d.b; return `<div class="dn"${op ? ' id="now"' : ''}><button data-a="edit" data-b="${esc(d.b)}" aria-expanded="${op}"><svg aria-hidden="true" viewBox="0 0 32 32" width="32" height="32" style="flex:none"><rect x="1" y="1" width="30" height="30" rx="9" fill="${d.st === 'in' ? '#ffd51e' : '#e4e0d4'}"/><path d="${d.st === 'in' ? 'M9 16.5l5 5 9-11' : 'M10 16h12'}" fill="none" stroke="#1b1a17" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span style="flex:1"><span style="display:block;font-weight:700;line-height:1.35;overflow-wrap:anywhere">${esc(label(d))}${d.alt ? `（代わりに${esc(d.alt)}）` : ''}</span><span class="by">${esc(d.rows.map(x => x.who + (d.split ? '' : ` ${x.q}個`)).join('・'))}</span>${changed(l, d).map(t => `<span class="by" style="color:#a3280c;font-weight:700">${esc(t)}</span>`).join('')}</span><span style="flex:none;font-weight:700;max-width:44%;text-align:right">${d.st !== 'in' ? WHY[d.st] : !d.sum && !d.free ? '金額未入力' : d.split ? `${yen(d.sum)} ÷ ${d.split}人` : yen(d.yen) + (d.q > 1 ? ' × ' + d.q : '')}</span></button>
       ${op ? `<div class="pn" style="margin:0 -24px">${d.st === 'in' ? `${priceRow(d.split ? '合計金額（税込）' : '単価（税込）')}<div class="two2"><button class="sub" data-a="unbuy">買うものに戻す</button><button class="main" data-a="save">保存</button></div>` : '<button class="sub" data-a="unbuy">買うものに戻す</button>'}</div>` : ''}</div>`; }).join('')}` : ''}
     ${gone.length ? `<h2 style="padding:18px 0 0">削除した注文</h2>${gone.map(({ r, i }) => `<div class="item"><div><b style="font-weight:500;text-decoration:line-through">${esc(label(i))}</b><small>${esc(r.who)} ${Math.max(1, i.q - taken(l, r.rid, key(i)))}個</small></div><button class="pill" data-a="unDrop" data-r="${esc(r.rid)}" data-k="${esc(key(i))}">元に戻す</button></div>`).join('')}` : ''}
-    <div style="margin-top:14px"><button class="item go" data-a="self"><b>${mine ? '注文を手入力で追加' : '自分の注文を書く'}</b>${arrow}</button><button class="item go" data-a="share"><b>URLを送る</b>${arrow}</button></div>
+    <div class="next" style="margin-top:0${n || gone.length ? ';border-top:0' : ''}">${big('self', plusI, mine ? '注文を手入力で追加' : '自分の注文を書く')}${n || gone.length ? big('share', sendI, 'URLを送る') : ''}</div>
     ${mine ? `<button class="txt" data-a="${view.sure ? 'del' : 'sure'}" style="margin-top:10px;${view.sure ? 'color:#a3280c' : ''}">${view.sure ? '削除する（全員が見られなくなります）' : 'リストを削除'}</button>` : ''}</main>
     ${n ? `<div class="foot row"><div><div class="note">合計</div><div style="font-size:26px;font-weight:900;line-height:1.2">${yen(totalOf(l))}</div></div><button class="main" data-a="settle" style="width:auto;padding:8px 28px;min-height:54px;font-size:17px">${mine ? '精算する' : '精算を見る'}</button></div>` : ''}`;
   },
@@ -491,7 +528,7 @@ function bill(l, ps) { return `${l.place}の精算です。\n\n` + ps.map(p => `
 /* ---------- 描く ---------- */
 function draw() {
   app.innerHTML = V[view.name](); glow.clear();
-  const l = view.id && read(view.id); document.title = l ? `${l.place}の買い物リスト - ついでに` : 'ついでに - 買い出しの注文リスト';
+  const l = view.id && read(view.id); document.title = l ? `${l.place}の買い物リスト - ついでに` : TITLE; $('about').hidden = view.name !== 'home';
   if (view.name === 'home') dueText();
   over();
 }

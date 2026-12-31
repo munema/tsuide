@@ -18,3 +18,5 @@ https://tsuidebuy.com/
 - `index.html` … アプリ本体
 - `database.rules.json` … 保存先のルール（Firebaseの「ルール」に貼り付けたもの）
 - `ogp.png` … URLを送ったときに出る画像
+- `icon.png` / `apple-touch-icon.png` / `favicon.ico` … アイコン
+- `robots.txt` / `sitemap.xml` … 検索エンジン向け
