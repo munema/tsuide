@@ -1,0 +1,58 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "lists": {
+      "$id": {
+        ".read": "$id.length >= 20",
+        ".write": "$id.length >= 20 && $id.length <= 40",
+        ".validate": "newData.hasChildren(['place', 'me', 'due', 'made'])",
+        "place": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40" },
+        "me": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 20" },
+        "due": { ".validate": "newData.isNumber()" },
+        "made": { ".validate": "newData.isNumber()" },
+        "reqs": {
+          "$r": {
+            ".validate": "$r.length <= 20 && newData.hasChildren(['who', 't'])",
+            "who": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 24" },
+            "t": { ".validate": "newData.isNumber()" },
+            "items": {
+              "$i": {
+                ".validate": "$i.length <= 20 && newData.hasChildren(['q', 't']) && (newData.hasChild('n') || newData.hasChild('u'))",
+                "n": { ".validate": "newData.isString() && newData.val().length <= 100" },
+                "u": { ".validate": "newData.isString() && newData.val().length <= 600 && newData.val().beginsWith('https://')" },
+                "q": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 99" },
+                "out": { ".validate": "newData.val() === 1" },
+                "max": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 9999999" },
+                "del": { ".validate": "newData.val() === 1" },
+                "t": { ".validate": "newData.isNumber()" },
+                "$other": { ".validate": false }
+              }
+            },
+            "$other": { ".validate": false }
+          }
+        },
+        "buys": {
+          "$b": {
+            ".validate": "$b.length <= 20 && newData.hasChildren(['b', 'rid', 'st', 'q', 't'])",
+            "b": { ".validate": "newData.isString() && newData.val().length <= 20" },
+            "rid": { ".validate": "newData.isString() && newData.val().length <= 20" },
+            "n": { ".validate": "newData.isString() && newData.val().length <= 100" },
+            "u": { ".validate": "newData.isString() && newData.val().length <= 600 && newData.val().beginsWith('https://')" },
+            "st": { ".validate": "newData.val() === 'in' || newData.val() === 'out' || newData.val() === 'high'" },
+            "q": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
+            "yen": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9999999" },
+            "sum": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 999999999" },
+            "free": { ".validate": "newData.val() === 1" },
+            "alt": { ".validate": "newData.isString() && newData.val().length <= 100" },
+            "split": { ".validate": "newData.isNumber() && newData.val() >= 2 && newData.val() <= 99" },
+            "t": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
+          }
+        },
+        "paid": { "$r": { ".validate": "$r.length <= 20 && newData.isNumber()" } },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}

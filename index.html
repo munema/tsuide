@@ -9,6 +9,12 @@
 <meta property="og:title" content="買い出しの注文リスト">
 <meta property="og:description" content="買ってきてほしいものをまとめるリスト。会員登録は不要です。">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="ついでに">
+<meta property="og:image" content="https://tsuidebuy.com/ogp.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="買い物かごの絵と「買い出しの注文をまとめるリスト」の文字">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#ffd51e">
@@ -58,10 +64,9 @@ textarea{padding:14px;line-height:1.55;font-weight:500;resize:vertical;min-heigh
 .soft{background:var(--soft);margin:0 -24px;padding:18px 24px}
 h2{font-size:15px;font-weight:900}
 .go{width:100%;text-align:left;border:0;background:none;padding:10px 0;justify-content:space-between}
-#toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top,0px));pointer-events:none;transform:translateX(-50%);width:max-content;max-width:min(88vw,420px);background:var(--ink);color:#fff;border-radius:14px;padding:12px 18px;font-size:15px;font-weight:700;box-shadow:0 6px 20px #0004;z-index:9}
+#toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top,0px));pointer-events:none;white-space:pre-line;transform:translateX(-50%);width:max-content;max-width:min(88vw,420px);background:var(--ink);color:#fff;border-radius:14px;padding:12px 18px;font-size:15px;font-weight:700;box-shadow:0 6px 20px #0004;z-index:9}
 #toast:empty{display:none}
-#demo{background:var(--ink);color:#fff;font-size:13px;padding:2px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px}
-#demo button{flex:none;min-height:44px;border:0;background:none;padding:0;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+#net{position:sticky;top:0;z-index:8;max-width:480px;margin:0 auto;background:var(--ink);color:#fff;font-size:14px;font-weight:700;line-height:1.5;padding:8px 24px}#net:empty{display:none}
 .pay{padding:16px 0;border-bottom:1.5px solid var(--line);display:flex;flex-direction:column;gap:6px}
 .pay .yen{font-size:27px;font-weight:900;line-height:1.2}
 .things{display:flex;flex-wrap:wrap;column-gap:14px;font-size:14px;line-height:1.6;color:var(--sub)}
@@ -88,15 +93,17 @@ ul{margin:4px 0 0;padding-left:1.3em;line-height:1.7}
 </style>
 </head>
 <body>
+<div id="net" role="status"></div>
 <div id="app"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript>JavaScriptを有効にしてください。</noscript>
 <script>
 {
 /* ---------- 小さな道具 ---------- */
-const LIVE = /^https?:$/.test(location.protocol) && !/claude|\.frame\.|^demo\./.test(location.hostname); // Claude上のお試し版だけ、リンクを作らない
-const HERE = location.pathname + location.search;
-const BASE = location.origin + location.pathname + '?openExternalBrowser=1'; // LINE内ではなく普段のブラウザで開かせる
+const DB = 'https://tsuidebuy-default-rtdb.asia-southeast1.firebasedatabase.app'; // 保存先（Firebase Realtime Database）
+const HERE = location.pathname;
+const urlOf = id => location.origin + HERE + '#' + id;
+const lineUrl = id => location.origin + HERE + '?openExternalBrowser=1#' + id; // LINE内ではなく普段のブラウザで開かせる
 const app = document.getElementById('app'), toastEl = document.getElementById('toast');
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -130,47 +137,151 @@ const label = i => i.n || linkName(i.u);
 // 「お母さん」のように敬称つきの名前には「さん」を重ねない
 const san = w => { const n = String(w).trim(); return /(さん|ちゃん|くん|さま|君|様)$/.test(n) ? n : n + 'さん'; };
 const cond = p => [p.max ? yen(p.max) + 'まで' : '', p.out ? '似たものでOK' : ''].filter(Boolean).join('・');
+const WHY = { in: '買った', out: '売り切れ', high: '高くてやめました' };
 const live = items => items.filter(i => !i.del);
 // 同じ品をもう一度入れたら、足さずに、入力欄に見えている内容へ置き換える
 const putItem = (items, x, had = 0) => {
   const a = items.map(i => ({ ...i })), y = a.find(i => key(i) === key(x));
-  if (!y) { a.push(x); return { items: a, note: `${label(x)}を${x.q}個追加しました` }; }
-  const old = y.del ? 0 : y.q - had, was = cond(y); Object.assign(y, { n: x.n || y.n, q: Math.min(99, had + x.q), out: x.out, max: x.max, hand: x.hand || y.hand, del: false });
+  if (!y) { a.push({ ...x, t: Date.now() }); return { items: a, note: `${label(x)}を${x.q}個追加しました` }; }
+  const old = y.del ? 0 : y.q - had, was = cond(y); Object.assign(y, { n: x.n || y.n, q: Math.min(99, had + x.q), out: x.out, max: x.max, del: false });
   return { items: a, note: old < 1 ? `${label(y)}を${x.q}個追加しました` : old !== x.q ? `${label(y)}を${old}個から${x.q}個に変更しました` : was !== cond(y) ? `${label(y)}の条件を変更しました` : `${label(y)}は${old}個入力済みです` };
 };
 
-/* ---------- この端末への保存 ---------- */
+/* ---------- この端末への保存 ----------
+   l.<id>=開いたことのあるリスト {d:内容, own:自分が買う人か, rid:自分の番号, at:最後に開いた時刻}
+   w.<番号>=まだ送れていない変更　f.<id>=書きかけの注文 */
 const mem = {}; let canSave = true;
 const get = (k, d) => { try { const v = localStorage.getItem('tsuide.' + k); return v ? JSON.parse(v) : mem[k] ?? d; } catch { return mem[k] ?? d; } };
 const set = (k, v) => { mem[k] = v; try { localStorage.setItem('tsuide.' + k, JSON.stringify(v)); } catch { canSave = false; } };
-const lists = () => {
-  const a = get('lists', {});
-  for (const l of Object.values(a)) if (!l.buys) { // 前の版で作ったリストを読み替える
-    l.buys = Object.entries(l.got || {}).map(([k, x]) => ({ b: uid(), rid: k.slice(0, k.indexOf('|')), k: k.slice(k.indexOf('|') + 1), who: x.who, n: x.n, u: '', st: x.st, q: x.q, yen: x.yen, sum: x.st === 'in' ? x.yen * x.q : 0 }));
-    l.paid = {}; delete l.got;
-  }
-  return a;
-};
-const mut = (id, fn) => { const a = lists(); if (!a[id]) return; const r = fn(a[id]); set('lists', a); return r; };
+const drop = k => { delete mem[k]; try { localStorage.removeItem('tsuide.' + k); } catch {} };
+const keys = p => { const s = new Set(Object.keys(mem).filter(k => k.startsWith(p))); try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('tsuide.' + p)) s.add(k.slice(7)); } } catch {} return [...s]; };
 const device = () => { let d = get('device', ''); if (!d) set('device', d = uid()); return d; };
+const rec = id => get('l.' + id, null), setRec = (id, x) => set('l.' + id, { ...rec(id), ...x });
+const meOf = id => { const r = rec(id); return r?.own ? 'me' : r?.rid || 'd' + device(); };
+const own = id => !!rec(id)?.own;
 
-/* ---------- リンクに入れる・取り出す ---------- */
-const pack = a => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(a)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const unpack = s => { try { return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)))); } catch { return null; } };
+/* ---------- 保存先の形と、画面で使う形の変換 ---------- */
 const str = (v, n) => typeof v === 'string' ? v.trim().slice(0, n) : '';
 const int = (v, a, b) => Math.min(b, Math.max(a, Math.floor(Number(v)) || a));
 const web = v => { const s = str(v, URLMAX); return /^https:\/\/\S+$/i.test(s) ? s : ''; };
-const cleanItems = a => (Array.isArray(a) ? a : []).slice(0, 40).map(x => ({ n: str(x?.[0], NAME), q: int(x?.[1], 1, 99), out: x?.[2] ? 1 : 0, max: int(x?.[3], 0, 9999999), u: web(x?.[4]) })).filter(x => x.n || x.u);
-const readHead = a => a && a[0] === 1 && str(a[1], 20) ? { id: str(a[1], 20), place: str(a[2], 40) || 'お店', me: str(a[3], 20) || '買う人', due: int(a[4], 0, 1e8) * 60000 } : null;
-const head = l => [1, l.id, l.place, l.me, Math.round(l.due / 60000)];
-const askHash = (h, seen, more) => '#q-' + pack([...head(h), seen.map(s => [s.n, s.who, s.q, s.u]), more]);
-const askLink = l => {
-  const all = l.reqs.flatMap(r => live(r.items).map(i => ({ n: i.n, who: r.who, q: i.q, u: i.u }))), seen = [];
-  while (all.length && askHash(l, [all[all.length - 1], ...seen], 0).length < 1100) seen.unshift(all.pop());
-  return BASE + askHash(l, seen, all.length);
+const hash = s => { let a = 0xdeadbeef, b = 0x41c6ce57; for (const c of s) { const n = c.codePointAt(0); a = Math.imul(a ^ n, 2654435761); b = Math.imul(b ^ n, 1597334677); } a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36); };
+const byT = o => Object.entries(o && typeof o === 'object' ? o : {}).filter(([, v]) => v && typeof v === 'object').sort(([a, x], [b, y]) => x.t - y.t || (a < b ? -1 : 1));
+const parse = (id, d) => {
+  const place = str(d?.place, 40), me = str(d?.me, 20); if (!place || !me) return null;
+  const reqs = byT(d.reqs).map(([rid, r]) => ({ rid, who: rid === 'me' ? me : str(r.who, 24) || '名前なし', t: r.t, items: byT(r.items).map(([, i]) => ({ n: str(i.n, NAME), u: web(i.u), q: int(i.q, 1, 99), out: i.out ? 1 : 0, max: int(i.max, 0, 9999999), del: !!i.del, t: i.t })).filter(i => i.n || i.u) }));
+  const name = rid => rid === 'me' ? me : reqs.find(r => r.rid === rid)?.who || '名前なし';
+  const buys = byT(d.buys).map(([x, b]) => { const n = str(b.n, NAME), u = web(b.u); return { x, b: str(b.b, 20), rid: str(b.rid, 20), who: name(b.rid), n, u, k: key({ n, u }), st: WHY[b.st] ? b.st : 'in', q: int(b.q, 0, 99), yen: int(b.yen, 0, 9999999), sum: int(b.sum, 0, 999999999), free: !!b.free, alt: str(b.alt, NAME), split: int(b.split, 0, 99), t: b.t }; });
+  return { id, place, me, due: int(d.due, 0, 1e14), made: int(d.made, 0, 1e14), reqs, buys, paid: Object.fromEntries(Object.entries(d.paid || {}).map(([k, v]) => [k, int(v, 0, 1e12)])) };
 };
-const replyLink = (h, m) => BASE + '#r-' + pack([...head(h), m.rid, m.who.trim(), m.v, live(m.items).map(i => [i.n, i.q, i.out, i.max, i.u])]);
-const link = u => LIVE ? u : '（公開後は、ここにリンクが入ります）';
+const some = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
+const flat = l => { // 保存先の1項目ずつに分ける
+  const o = { place: l.place, me: l.me, due: l.due, made: l.made }, add = (p, x) => { for (const k in x) o[p + '/' + k] = x[k]; };
+  l.reqs.forEach(r => { add('reqs/' + r.rid, { who: r.who, t: r.t }); r.items.forEach(i => add(`reqs/${r.rid}/items/i${hash(key(i))}`, { ...some({ n: i.n, u: i.u, out: i.out, max: i.max, del: i.del ? 1 : 0 }), q: i.q, t: i.t })); });
+  l.buys.forEach(x => add('buys/' + x.x, { b: x.b, rid: x.rid, st: x.st, q: x.q, t: x.t, ...some({ n: x.n, u: x.u, yen: x.yen, sum: x.sum, free: x.free ? 1 : 0, alt: x.alt, split: x.split }) }));
+  add('paid', l.paid); return o;
+};
+const put = (o, path, v) => {
+  const k = path.split('/').filter(Boolean); if (!k.length) return v ?? null;
+  const z = { ...(o && typeof o === 'object' ? o : {}) }, h = k.shift(), n = k.length ? put(z[h], k.join('/'), v) : v;
+  if (n == null || typeof n === 'object' && !Object.keys(n).length) delete z[h]; else z[h] = n; return z;
+};
+const patch = (d, p) => Object.keys(p).reduce((a, k) => put(a, k, p[k]), d);
+
+/* ---------- 共有の保存先とのやりとり ----------
+   B=保存先の内容　W=まだ送れていない変更　docs=画面に出す内容（B に W を重ねたもの） */
+const B = {}, docs = {}, ver = {}, pumping = {};
+let W = keys('w.').map(k => get(k)).filter(j => j?.id && j.p).sort((a, b) => a.at - b.at);
+const redo = id => { docs[id] = W.filter(j => j.id === id).reduce((d, j) => patch(d, j.p), B[id]); if (rec(id) && docs[id]) setRec(id, { d: docs[id] }); };
+const read = id => { if (!id) return null; if (!(id in docs)) { const r = rec(id); if (!r?.d) return null; B[id] = r.d; redo(id); } return parse(id, docs[id]); };
+const lists = () => keys('l.').map(k => ({ ...get(k), l: read(k.slice(2)) })).filter(x => x.l).sort((a, b) => b.at - a.at);
+function mut(id, fn) {
+  const l = read(id); if (!l) return;
+  const a = flat(l), r = fn(l), b = flat(l), p = {};
+  for (const k in b) if (b[k] !== a[k]) p[k] = b[k];
+  for (const k in a) if (!(k in b)) { // 品や購入の記録が丸ごと消えたら、まとめて消す
+    const g = (k.match(/^(reqs\/[^/]+\/items\/[^/]+|buys\/[^/]+)\//) || [])[1]; p[g && !Object.keys(b).some(x => x.startsWith(g + '/')) ? g : k] = null;
+  }
+  if (Object.keys(p).length) send(id, p); return r;
+}
+function send(id, p) {
+  const last = W.filter(j => j.id === id).pop();
+  if (last && !last.run && Object.keys(p).every(k => k in last.p)) { Object.assign(last.p, p); set('w.' + last.j, last); }
+  else { const j = { j: uid() + uid(), id, p, at: Date.now() }; W.push(j); set('w.' + j.j, j); }
+  redo(id); pump(id);
+}
+async function request(id, p) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 12000), all = '' in p;
+  try { return (await fetch(`${DB}/lists/${id}.json?print=silent`, { method: all ? 'PUT' : 'PATCH', body: JSON.stringify(all ? p[''] : p), signal: c.signal })).status; } catch { return 0; } finally { clearTimeout(t); }
+}
+async function pump(id) {
+  if (pumping[id]) return; pumping[id] = true;
+  for (let j, n = 0; (j = W.find(x => x.id === id));) {
+    const v = ver[id]; j.run = 1; const s = await request(id, j.p); j.run = 0;
+    if (s === 200 || s === 204) { n = 0; if (ver[id] === v) B[id] = patch(B[id], j.p); fin(j); }
+    else if ([400, 401, 403, 404].includes(s)) { fin(j); toast('変更を保存できませんでした。最新の内容に戻しました'); refresh(); }
+    else { net(); await Promise.race([new Promise(r => setTimeout(r, Math.min(15000, 1000 * 2 ** n++))), new Promise(r => { wake.push(r); })]); }
+  }
+  pumping[id] = false; net();
+}
+let wake = []; const wakeUp = () => { const a = wake; wake = []; a.forEach(f => f()); };
+function fin(j) { W = W.filter(x => x !== j); drop('w.' + j.j); redo(j.id); }
+
+let es = null, seen = '', up = false, alive = 0, since = 0; // いま見ているリストの変更を受け取る
+function watch(id = '', force) {
+  if (seen === id && !force) return;
+  es?.close(); es = null; seen = id; up = false; since = Date.now(); net(); if (!id) return;
+  const e = es = new EventSource(`${DB}/lists/${id}.json`), ok = () => { up = true; alive = Date.now(); net(); };
+  const on = many => v => {
+    if (es !== e) return; ok(); const x = JSON.parse(v.data); if (!x) return;
+    const a = read(id); let d = B[id];
+    if (many) for (const k in x.data) d = put(d, x.path + '/' + k, x.data[k]); else d = put(d, x.path, x.data);
+    B[id] = d ?? null; ver[id] = (ver[id] || 0) + 1; redo(id); arrived(id, a, read(id));
+  };
+  e.addEventListener('put', on(false)); e.addEventListener('patch', on(true)); e.addEventListener('keep-alive', () => es === e && ok());
+  e.onerror = () => { if (es !== e) return; if (up) since = Date.now(); up = false; net(); if (e.readyState === 2) setTimeout(() => { if (es === e) watch(id, true); }, 4000); };
+}
+function net() {
+  const old = W.some(j => Date.now() - j.at > 5000), off = seen && !up && Date.now() - since > 8000;
+  $('net').textContent = old ? 'まだ送れていない変更があります。電波が戻ると自動で送ります。' : off ? (docs[seen] ? '接続できないため、前回の内容を表示しています。' : '接続できません。通信環境を確認してください。') : '';
+}
+setInterval(net, 2000);
+const back = () => { if (document.visibilityState !== 'visible') return; wakeUp(); if (seen && (es?.readyState !== 1 || Date.now() - alive > 70000)) watch(seen, true); };
+document.addEventListener('visibilitychange', back); addEventListener('online', back); addEventListener('pageshow', e => { if (e.persisted) back(); });
+
+// ほかの人の変更が届いたとき。a=前の内容、b=新しい内容
+const orders = l => new Map(l.reqs.flatMap(r => live(r.items).map(i => [r.rid + '|' + key(i), { who: r.who, n: label(i), q: i.q }])));
+let glow = new Set(), later = false;
+function arrived(id, a, b) {
+  if (!b) { if (W.some(j => j.id === id)) return; const had = !!rec(id); drop('l.' + id); delete docs[id]; if (view.id === id) go('none', { gone: had }, 'replace'); return; }
+  if (view.id !== id) return;
+  if (view.name === 'load') { setRec(id, { d: docs[id], own: false, at: Date.now() }); return go('ask', { id }, 'replace'); }
+  if (a && view.name === 'shop') {
+    const x = orders(a), y = orders(b), t = [];
+    y.forEach((o, k) => { const p = x.get(k); if (!p) { glow.add(k); t.push(`${san(o.who)}：${o.n} ${o.q}個を追加`); } else if (p.q !== o.q) { glow.add(k); t.push(`${san(o.who)}：${o.n} ${p.q}個 → ${o.q}個`); } });
+    x.forEach((o, k) => { if (!y.has(k)) t.push(`${san(o.who)}：${o.n}を取り消し`); });
+    if (t.length) toast(t.slice(0, 2).join('\n') + (t.length > 2 ? `\nほか${t.length - 2}件` : ''));
+  }
+  refresh();
+}
+const typing = () => { const a = document.activeElement; return !!a && app.contains(a) && a.matches('input,textarea'); };
+let tapped = 0, waitT; addEventListener('pointerdown', () => { tapped = Date.now(); }, true);
+function refresh() { // 入力中の欄や、いま押しているボタンには触らずに、画面を新しくする
+  if (view.name === 'share') return;
+  clearTimeout(waitT); if (Date.now() - tapped < 450) { later = true; waitT = setTimeout(refresh, 480); return; }
+  if (view.name === 'home') return recent();
+  if (view.name === 'ask' && !view.hand) return inPlace();
+  if (typing()) { later = true; return; }
+  later = false; settleOpen(); draw();
+}
+function settleOpen() { // 開いている品が、ほかの人の操作で変わったときに合わせる
+  const l = read(view.id); if (!l || view.name !== 'shop') return true;
+  if (shop.open) {
+    const t = todoOf(l).find(x => x.k === shop.open); if (!t) { shop = closed(); return false; }
+    t.people.forEach(p => { if (!(p.rid in shop.n)) { shop.n[p.rid] = p.q; shop.who.push(p.rid); } else shop.n[p.rid] = Math.min(p.q, shop.n[p.rid]); });
+  }
+  if (shop.edit && !l.buys.some(x => x.b === shop.edit)) { shop = closed(); return false; }
+  return true;
+}
 
 /* ---------- 買い物の計算 ----------
    buys は1行＝1人分。b が同じものは一度にかごへ入れた組。sum がその人の負担額 */
@@ -193,7 +304,6 @@ const doneOf = l => {
 const cancelled = (l, x) => x.q > 0 && !l.reqs.find(r => r.rid === x.rid)?.items.some(i => key(i) === x.k);
 const changed = (l, d) => d.st !== 'in' ? [] : d.rows.filter(x => x.q).flatMap(x => { if (cancelled(l, x)) return `${san(x.who)}がキャンセル`; const i = l.reqs.find(r => r.rid === x.rid).items.find(y => key(y) === x.k), had = taken(l, x.rid, x.k, 'in'); return had > i.q ? `${san(x.who)}が${i.q}個に変更` : []; });
 const totalOf = l => l.buys.reduce((a, x) => a + x.sum, 0);
-const WHY = { out: '売り切れ', high: '高くてやめました' };
 const thing = x => label(x) + (x.alt ? `（代わりに${x.alt}）` : '') + (x.split ? `（${x.split}人で割り勘）` : x.q > 1 ? ' ×' + x.q : '') + ' ' + (x.st !== 'in' ? WHY[x.st] : x.sum || x.free ? yen(x.sum) : '金額未入力');
 const peopleOf = l => {
   const p = new Map();
@@ -201,7 +311,7 @@ const peopleOf = l => {
     if (!p.has(x.rid)) p.set(x.rid, { rid: x.rid, who: x.who, mine: x.rid === 'me', sum: 0, lack: 0, things: [] });
     const y = p.get(x.rid); y.sum += x.sum; if (x.st === 'in' && !x.sum && !x.free) y.lack++; y.things.push(thing(x));
   });
-  Object.keys(l.paid).forEach(r => { if (!p.has(r)) p.set(r, { rid: r, who: l.reqs.find(x => x.rid === r)?.who || '名前なし', mine: r === 'me', sum: 0, lack: 0, things: ['買ったものなし'] }); });
+  Object.keys(l.paid).forEach(r => { if (!p.has(r)) p.set(r, { rid: r, who: r === 'me' ? l.me : l.reqs.find(x => x.rid === r)?.who || '名前なし', mine: r === 'me', sum: 0, lack: 0, things: ['買ったものなし'] }); });
   return [...p.values()].map(y => { const got = l.paid[y.rid]; return { ...y, got, due: y.sum - (got || 0), open: got === undefined ? y.sum > 0 || y.lack > 0 : y.sum !== got }; });
 };
 const shares = (total, rids) => { const base = Math.floor(total / rids.length), order = [...rids].sort((a, b) => (b === 'me') - (a === 'me')), extra = total - base * rids.length; return Object.fromEntries(order.map((r, i) => [r, base + (i < extra ? 1 : 0)])); };
@@ -217,20 +327,25 @@ const panelStep = open => { if (open && cur && !cur.panel) mark('push', { ...cur
 const backTo = (name, o) => cur?.prev === name + ':' + (o?.id || '') && !cur.panel ? history.back() : go(name, o);
 function go(name, o = {}, how = 'push') {
   const msg = leave(), prev = how === 'push' ? at() : history.state?.prev; if (how === 'push' && cur?.panel) how = 'replace';
-  view = { name, ...o }; form = { ...blank(), ...(name === 'ask' && o.m.draft) }; shop = closed();
+  view = { name, ...o, off: [] }; later = false; if (o.id && rec(o.id)) setRec(o.id, { at: Date.now() }); form = { ...blank(), ...(name === 'ask' && !o.hand && get('f.' + o.id, null)) }; shop = closed();
   if (how !== 'none') {
-    const { m, ...st } = view, url = HERE + (LIVE && name === 'ask' && !o.local ? askHash(o.h, o.h.seen || [], o.h.more || 0) : '');
-    mark(how, { ...st, prev }, url);
+    const { msg, sure, twin, off, ...st } = view; mark(how, { ...st, prev }, HERE + (view.id ? '#' + view.id : ''));
   }
-  draw(); scrollTo(0, 0); if (msg) toast(msg);
+  if (name === 'ask' && !o.hand) { const l = read(o.id); view.who = (l && mineOf(l)?.who) || get('name', ''); }
+  watch(o.id); draw(); scrollTo(0, 0); if (msg) toast(msg); if (name === 'home') catchUp();
 }
-const localAsk = (id, how) => { const l = lists()[id]; go('ask', { id, local: true, other: false, h: l, m: { who: l.me, items: [] } }, how); };
-const openAsk = (h, how) => { const s = get('mine', {})[h.id]; go('ask', { h, m: s ? { ...s, rid: device() } : { rid: device(), who: get('name', ''), v: 0, items: [] } }, how); };
+const mineOf = l => l.reqs.find(r => r.rid === meOf(l.id));
+const enter = (id, how) => read(id) ? go(own(id) ? 'shop' : 'ask', { id }, how) : go('load', { id }, how); // URLから開く
 function restore(st) {
-  if (st.id && !lists()[st.id]) return go('home', {}, 'replace');
-  if (st.name === 'ask') return st.local ? localAsk(st.id, 'none') : openAsk(st.h, 'none');
-  if (st.name === 'share') st = { ...st, msg: inviteText(lists()[st.id]) };
+  if (st.name === 'load' || st.id && !read(st.id)) return enter(st.id, 'replace');
+  if (st.name === 'share') st = { ...st, msg: inviteText(read(st.id)) };
   const { name, prev, panel, ...o } = st; go(name, o, 'none');
+}
+async function catchUp() { // ホームに並ぶリストを新しくする
+  await Promise.all(lists().slice(0, 10).map(async ({ l: { id } }) => {
+    try { const v = ver[id], r = await fetch(`${DB}/lists/${id}.json`); if (!r.ok) return; const d = await r.json(); if (ver[id] !== v || W.some(j => j.id === id)) return; if (d) { B[id] = d; redo(id); } else { drop('l.' + id); delete docs[id]; } } catch {}
+  }));
+  if (view.name === 'home') recent();
 }
 const dueAt = () => {
   if (make.due === 0) return Date.now() + 3600e3;
@@ -242,90 +357,83 @@ const dueAt = () => {
 /* ---------- 画面 ---------- */
 const basket = `<svg aria-hidden="true" viewBox="0 0 342 172" style="display:block;width:100%;max-width:342px;margin:26px auto 0;overflow:visible"><path d="M52 60 78 2Q82-6 90-2L96 2Q100 6 97 12L80 70Z" fill="#4fa35a"/><path d="M70 70 92 20 104 24 92 74Z" fill="#fff"/><path d="M112 90V44Q112 34 120 30V12H142V30Q150 34 150 44V90Z" fill="#fff"/><path d="M136 90V30H142Q150 34 150 44V90Z" fill="#e4e0d4"/><rect x="118" y="6" width="26" height="12" rx="3" fill="#1f5eff"/><rect x="112" y="52" width="38" height="22" fill="#1f5eff"/><path d="M162 92V50Q150 44 156 30 164 16 196 16 228 16 236 30 242 44 230 50V92Z" fill="#c97a35"/><path d="M170 92V50Q162 42 168 34 176 25 200 25 220 25 226 34 231 43 222 50V92Z" fill="#f6d9a6"/><circle cx="262" cy="66" r="24" fill="#f0502b"/><path d="M262 90A24 24 0 0 0 280 50 30 30 0 0 1 262 90Z" fill="#c93a19"/><path d="M262 44Q264 34 272 32" stroke="#1b1a17" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M30 76H306L288 172H48Z" fill="#1b1a17"/><rect x="20" y="68" width="296" height="20" rx="10" fill="#1b1a17"/><g fill="#ffd51e"><rect x="68" y="102" width="14" height="54" rx="7"/><rect x="98" y="102" width="14" height="54" rx="7"/><rect x="224" y="102" width="14" height="54" rx="7"/><rect x="254" y="102" width="14" height="54" rx="7"/></g><g transform="rotate(-5 168 128)"><rect x="120" y="100" width="96" height="54" rx="6" fill="#fff"/><text x="168" y="134" text-anchor="middle" font-size="21" font-weight="900" fill="#1b1a17">3人分</text></g></svg>`;
 
+function recentHtml() {
+  const ls = lists();
+  const state = l => { const t = todoOf(l).length, p = peopleOf(l).filter(x => !x.mine && x.open), n = l.reqs.reduce((a, r) => a + live(r.items).length, 0); return t ? `残り${t}品` : p.length ? [[p.filter(x => x.due > 0 || x.lack), 'から受け取る'], [p.filter(x => x.due < 0), 'に返す']].filter(([a]) => a.length).map(([a, w]) => `${a.length}人${w} ${yen(Math.abs(a.reduce((y, x) => y + x.due, 0)))}`).join('・') : l.buys.length ? '精算済み' : n ? '' : '注文なし'; };
+  const sub = ({ own, l }) => { if (own) return [state(l), dueLabel(l.due)]; const p = peopleOf(l).find(x => x.rid === meOf(l.id)), r = mineOf(l), n = r ? live(r.items).length : 0; return [`${san(l.me)}が買う`, p && (p.sum || p.lack) ? '支払い ' + yen(p.sum) + (p.got === p.sum ? '（済み）' : '') : n ? `注文${n}品` : '注文なし']; };
+  return ls.length ? `<h2>最近のリスト</h2>${ls.map(x => `<button class="item go" data-a="open" data-id="${esc(x.l.id)}"><div><b>${esc(x.l.place)}</b><small>${esc(sub(x).filter(Boolean).join('・'))}</small></div>${arrow}</button>`).join('')}<h2 style="margin-top:22px;font-size:18px">新規作成</h2>` : '';
+}
+const recent = () => { if ($('recent')) $('recent').innerHTML = recentHtml(); };
 const V = {
   home() {
-    const ls = Object.values(lists()).sort((a, b) => b.made - a.made);
-    const state = l => { const t = todoOf(l).length, p = peopleOf(l).filter(x => !x.mine && x.open), n = l.reqs.reduce((a, r) => a + live(r.items).length, 0); return t ? `残り${t}品` : p.length ? [[p.filter(x => x.due > 0 || x.lack), 'から受け取る'], [p.filter(x => x.due < 0), 'に返す']].filter(([a]) => a.length).map(([a, w]) => `${a.length}人${w} ${yen(Math.abs(a.reduce((y, x) => y + x.due, 0)))}`).join('・') : l.buys.length ? '精算済み' : n ? '' : '注文なし'; };
-    return `<header style="padding-bottom:0"><div class="brand">ついでに</div><h1 style="font-size:32px;line-height:1.3;margin-top:14px">買い出しの注文を<br>まとめるリスト</h1>${ls.length ? '<div style="height:22px"></div>' : basket}</header><main>
-    ${ls.length ? `<section><h2>作成したリスト</h2>${ls.map(l => `<button class="item go" data-a="open" data-id="${esc(l.id)}"><div><b>${esc(l.place)}</b><small>${esc([state(l), dueLabel(l.due)].filter(Boolean).join('・'))}</small></div>${arrow}</button>`).join('')}</section><h2 style="margin-top:8px;font-size:18px">新規作成</h2>` : ''}
+    const any = lists().length;
+    return `<header style="padding-bottom:0"><div class="brand">ついでに</div><h1 style="font-size:32px;line-height:1.3;margin-top:14px">買い出しの注文を<br>まとめるリスト</h1><p style="margin-top:8px;font-size:15px;font-weight:700">URLを送ると、友だちも注文を書き込めます</p>${any ? '<div style="height:20px"></div>' : basket}</header><main>
+    <section id="recent">${recentHtml()}</section>
     <div class="f"><label for="place">行き先</label><input id="place" maxlength="40" placeholder="例：コストコ 幕張" autocomplete="off"></div>
     <div class="f"><div class="l" id="dl">注文の締切</div><div class="seg two" role="group" aria-labelledby="dl">${['1時間後', (new Date().getHours() < 9 ? '今日' : '明日') + 'の9時', '日時を指定', 'なし'].map((s, i) => `<button type="button" data-a="due" data-i="${i}" aria-pressed="${make.due === i}">${s}</button>`).join('')}</div><input id="at" type="datetime-local" aria-label="締切の日時" value="${esc(make.at)}" ${make.due === 2 ? '' : 'hidden'}><p class="note" id="dueText"></p></div>
     <div class="f"><label for="me">名前</label><input id="me" maxlength="20" placeholder="例：田中" autocomplete="nickname" value="${esc(get('name', ''))}"></div>
     <button class="main" data-a="make">リストを作成</button>
-    <p class="note" style="text-align:center">会員登録は不要です。リストはこのブラウザに保存され、ほかの端末やブラウザでは見られません。</p></main>`;
+    <p class="note" style="text-align:center">会員登録は不要です。URLを知っている人は、誰でもリストを見て書き込めます。</p></main>`;
   },
+  load: () => '<header><h1>読み込んでいます…</h1></header><main></main>',
   share() {
-    const l = lists()[view.id]; if (!l) return V.none();
-    return `<header><button class="back" data-a="shop">${backI}リストへ</button><h1 style="font-size:28px;margin-top:4px">${view.fresh ? 'リストを作成しました' : 'リンクを送る'}</h1></header><main>
-    <div class="f"><label for="msg">メッセージ</label><textarea id="msg">${esc(view.msg)}</textarea><p class="note">末尾にリンクが付きます</p></div>
-    <a class="main" id="send" href="#">LINEで送る</a><button class="sub" data-a="copyAsk">コピーする</button>
-    <div class="soft"><p>返信に付いているリンクを開くと、その人の注文がリストに追加されます。</p></div>
-    <div><button class="item go" data-a="self"><b>自分の分を追加</b>${arrow}</button><button class="item go" data-a="shop"><b>リストを見る</b>${arrow}</button></div>
-    ${LIVE ? '' : `<button class="sub" data-a="demoAsk">お試し：注文する人の画面</button><button class="sub" data-a="demoReply">お試し：3人分の注文を入れる</button>`}</main>`;
+    const l = read(view.id); if (!l) return V.none();
+    return `<header><button class="back" data-a="shop">${backI}リストへ</button><h1 style="font-size:28px;margin-top:4px">${view.fresh ? 'リストを作成しました' : 'URLを送る'}</h1><p style="margin-top:4px;font-size:15px;font-weight:700">URLを送ると、友だちも注文を書き込めます</p></header><main>
+    <div class="f"><label for="url">リストのURL</label><div class="row" style="gap:8px"><input id="url" readonly value="${esc(urlOf(l.id))}" style="flex:1;font-size:15px;text-overflow:ellipsis"><button class="pill" data-a="copyUrl" style="min-height:52px;border-radius:12px">コピー</button></div></div>
+    <div class="f"><label for="msg">LINEで送るメッセージ</label><textarea id="msg">${esc(view.msg)}</textarea><p class="note">末尾にURLが付きます</p></div>
+    <a class="main" id="send" href="#">LINEで送る</a>${navigator.share ? '<button class="sub" data-a="shareUrl">ほかのアプリで送る</button>' : ''}
+    <div class="soft"><p>URLを知っている人は、誰でもリストを見て書き込めます。</p></div>
+    <div><button class="item go" data-a="self"><b>${own(l.id) ? '自分の分を追加' : '自分の注文を書く'}</b>${arrow}</button><button class="item go" data-a="shop"><b>リストを見る</b>${arrow}</button></div></main>`;
   },
   ask() {
-    const h = view.h, m = view.m, late = !view.local && h.due && h.due < Date.now(), names = view.local ? [h.me, ...h.reqs.filter(r => r.rid !== 'me').map(r => r.who)] : [];
-    return `<header>${view.local ? `<button class="back" data-a="shop">${backI}リストへ</button>` : ''}<h1>${view.local ? '注文を追加' : esc(h.place) + 'で<br>買ってきてほしいもの'}</h1>${view.local ? '' : `<p style="margin-top:6px;font-size:15px;font-weight:700">${esc(san(h.me))}が買いに行きます<br>${esc(dueLabel(h.due))}</p>`}</header>
-    <main style="gap:14px">${late ? `<p class="warn">締切を過ぎています。${m.sent ? '変更する場合は' : ''}${esc(san(h.me))}に直接確認してください。</p>` : ''}
-    ${view.local ? `<div class="f"><div class="l" id="wl">誰の分</div><div role="group" aria-labelledby="wl" class="chips">${names.map((n, i) => `<button type="button" class="chip" data-a="pick" data-n="${esc(n)}" aria-pressed="${!view.other && m.who === n}">${i ? esc(n) : '自分'}</button>`).join('')}<button type="button" class="chip" data-a="pickOther" aria-pressed="${view.other}">ほかの人</button></div></div>${view.other ? `<div class="row"><label for="who" style="flex:none">名前</label><input id="who" maxlength="20" autocomplete="off" value="${esc(m.who)}" placeholder="例：田中" style="flex:1"></div>` : ''}`
-      : `<div class="row"><label for="who" style="flex:none">名前</label><input id="who" maxlength="20" autocomplete="nickname" value="${esc(m.who)}" placeholder="例：田中" style="flex:1"></div><div id="mine">${mineHtml()}</div>`}
+    const l = read(view.id); if (!l) return V.none();
+    const hand = view.hand, late = !hand && l.due && l.due < Date.now(), names = hand ? [l.me, ...l.reqs.filter(r => r.rid !== 'me').map(r => r.who)] : [], tw = view.twin;
+    return `<header>${hand ? `<button class="back" data-a="shop">${backI}リストへ</button>` : ''}<h1>${hand ? '注文を追加' : esc(l.place) + 'で<br>買ってきてほしいもの'}</h1>${hand ? '' : `<p style="margin-top:6px;font-size:15px;font-weight:700">${esc(san(l.me))}が買いに行きます<br>${esc(dueLabel(l.due))}</p>`}</header>
+    <main style="gap:14px">${late ? `<p class="warn">締切を過ぎています。注文や変更は、${esc(san(l.me))}に直接確認してください。</p>` : ''}
+    ${hand ? `<div class="f"><div class="l" id="wl">誰の分</div><div role="group" aria-labelledby="wl" class="chips">${names.map((n, i) => `<button type="button" class="chip" data-a="pick" data-n="${esc(n)}" aria-pressed="${!view.other && view.who === n}">${i ? esc(n) : '自分'}</button>`).join('')}<button type="button" class="chip" data-a="pickOther" aria-pressed="${!!view.other}">ほかの人</button></div></div>${view.other ? `<div class="row"><label for="who" style="flex:none">名前</label><input id="who" maxlength="20" autocomplete="off" value="${esc(view.who)}" placeholder="例：田中" style="flex:1"></div>` : ''}`
+      : `<div class="row"><label for="who" style="flex:none">名前</label><input id="who" maxlength="20" autocomplete="nickname" value="${esc(view.who)}" placeholder="例：田中" style="flex:1"></div>
+    ${tw ? `<div class="news" id="twin" style="padding-bottom:14px"><b>${tw.rid === 'me' ? `${esc(san(l.me))}は買いに行く人の名前です` : `「${esc(view.who.trim())}」の注文がすでにあります`}</b><div class="two2" style="margin-top:10px"><button class="sub" data-a="twinYes">${tw.rid === 'me' ? '自分が買いに行く' : '自分の注文'}</button><button class="sub" data-a="twinNo">同じ名前の別の人</button></div></div>` : ''}<div id="mine">${mineHtml()}</div>`}
     <div class="f"><label for="item">商品</label><input id="item" maxlength="1500" placeholder="商品名またはURL" autocomplete="off" enterkeyhint="done" value="${esc(form.item)}"></div>
     <p class="note" id="dup" role="status"></p><div class="f" id="nickBox" ${needNick() ? '' : 'hidden'}><label for="nick">商品名</label><input id="nick" maxlength="${NAME}" placeholder="例：洗剤 詰め替え" autocomplete="off" enterkeyhint="done" value="${esc(form.nick)}"><p class="note">店で探せるように商品名も入れてください。</p></div>
     <div class="row"><div class="l">個数</div>${stepper('q', '', form.q, '個数')}</div>
     <div class="row"><div class="l" id="ol" style="flex:none">売り切れの場合</div><div class="seg" role="group" aria-labelledby="ol" style="width:232px">${['買わない', '似たものでOK'].map((s, i) => `<button type="button" data-a="out" data-i="${i}" aria-pressed="${form.out === i}">${s}</button>`).join('')}</div></div>
     <div class="row" id="capRow" ${form.cap ? '' : 'hidden'}><label for="max">上限金額（1個）</label><input id="max" inputmode="numeric" placeholder="なし" value="${esc(form.max)}" style="width:128px;flex:none;text-align:right"></div><button class="txt" type="button" data-a="cap" style="margin:-6px 0" ${form.cap ? 'hidden' : ''}>上限金額を設定</button>
-    <button class="sub" type="button" data-a="add">${view.local ? '追加' : 'もう1品追加'}</button>
-    ${view.local ? '' : `<div id="others">${othersHtml()}</div><p class="note">写真がある場合はLINEで別に送ってください。</p><button class="txt" data-a="copyReply">コピーする（LINE以外で送る場合）</button>`}</main>
-    ${view.local ? '' : `<div class="foot"><p id="st" role="status"></p><a class="main" id="send" href="#"></a></div>`}`;
-  },
-  other() {
-    const r = view.r;
-    return `<header><h1>${esc(san(r.who))}の${r.items.length ? '注文' : 'キャンセル'}</h1><p style="margin-top:6px;font-size:15px;font-weight:700">${esc(r.h.place)}（買う人：${esc(san(r.h.me))}）</p></header><main>
-    <div>${r.items.map(i => `<div class="item"><div><b>${esc(label(i))}</b><small>${esc(cond(i))}</small></div><b style="flex:none">${i.q}個</b></div>`).join('') || '<p>注文はすべてキャンセルされました。</p>'}</div>
-    <button class="main" data-a="joinIn">自分も注文する</button>
-    <div class="soft"><p>${esc(san(r.h.me))}へ：この注文はまだリストに入っていません。リストを作成したブラウザで、このリンクを開いてください。</p></div></main>`;
-  },
-  same() {
-    const l = lists()[view.id], r = view.r, t = l?.reqs.find(x => x.rid === view.twin); if (!t) return V.none();
-    const li = a => live(a).map(i => `<li>${esc(label(i))} ${i.q}個</li>`).join('') || '<li>なし</li>';
-    return `<header><h1>${esc(san(r.who))}の注文がすでにあります</h1></header><main>
-    <div><h2>リストにある注文</h2><ul>${li(t.items)}</ul></div><div><h2>届いた注文</h2><ul>${li(r.items)}</ul></div>
-    ${t.hand ? '<button class="main" data-a="sameYes">同じ人（まとめる）</button><p class="note">同じ商品は届いた注文で上書きされます。手入力したほかの商品は残ります。</p>' : `<button class="sub" data-a="sameYes">同じ人（届いた注文に入れ替える）</button><p class="note">リストにある注文は消えて、届いた注文に入れ替わります。</p>`}
-    <button class="sub" data-a="sameNo">別の人（「${esc(unique(l, r.who))}」として追加）</button></main>`;
+    <button class="${hand ? 'sub' : 'main'}" type="button" data-a="add">${hand ? '追加' : '注文する'}</button>
+    ${hand ? '' : `<div id="others">${othersHtml()}</div><div><button class="item go" data-a="shop"><b>リスト全体を見る</b>${arrow}</button><button class="item go" data-a="home"><b>自分もリストを作る</b>${arrow}</button></div>`}</main>`;
   },
   shop() {
-    const l = lists()[view.id]; if (!l) return V.none();
+    const l = read(view.id), mine = own(view.id); if (!l) return V.none();
     const todo = todoOf(l), done = doneOf(l), n = todo.length + done.length, gone = l.reqs.flatMap(r => r.items.filter(i => i.del).map(i => ({ r, i })));
-    return `<header style="padding-bottom:16px"><button class="back" data-a="home">${backI}ホーム</button><div class="row" style="align-items:baseline"><h1 style="font-size:20px">${esc(l.place)}</h1><div style="font-size:25px;font-weight:900;flex:none">${n ? todo.length ? '残り' + todo.length + '品' : '買い物完了' : ''}</div></div>
+    return `<header style="padding-bottom:16px"><button class="back" data-a="${mine ? 'home' : 'self'}">${backI}${mine ? 'ホーム' : '自分の注文へ'}</button><div class="row" style="align-items:baseline"><h1 style="font-size:20px">${esc(l.place)}</h1><div style="font-size:25px;font-weight:900;flex:none">${n ? todo.length ? '残り' + todo.length + '品' : '買い物完了' : ''}</div></div>
     ${n ? `<div aria-hidden="true" style="display:flex;gap:4px;margin-top:8px">${Array.from({ length: n }, (_, i) => `<i style="flex:1;height:10px;border-radius:5px;background:${i < done.length ? '#1b1a17' : '#fff'}"></i>`).join('')}</div>` : ''}</header>
-    <main style="padding-top:0;gap:0">${(l.news || []).map((x, i) => `<div class="news"><b>${esc(x.t)}</b><ul>${x.a.map(s => `<li>${esc(s)}</li>`).join('')}</ul><div class="row"><button class="txt" data-a="newsOk" data-i="${i}">閉じる</button>${x.undo ? `<button class="txt" data-a="apart" data-i="${i}">別の人に分ける</button>` : ''}</div></div>`).join('')}
-    ${n ? '' : `<div style="padding:36px 0 26px;text-align:center"><p style="font-size:19px;font-weight:900">まだ注文がありません</p><p class="note" style="margin-top:6px">返信のリンクを開くと追加されます</p></div>`}
-    ${todo.map(t => { const op = shop.open === t.k, q = t.people.reduce((a, p) => a + p.q, 0); return `<div class="it"${op ? ' id="now"' : ''}><button data-a="toggle" data-k="${esc(t.k)}" aria-expanded="${op}"><span aria-hidden="true" class="sq"></span><span style="flex:1"><span class="nm">${esc(label(t))}</span>${t.people.map(p => `<span class="by">${esc(p.who)} ${p.q}個${cond(p) ? '　' + esc(cond(p)) : ''}</span>`).join('')}</span><span class="ct">${q}<small>個</small></span></button>${op ? panel(l, t) : ''}</div>`; }).join('')}
+    <main style="padding-top:0;gap:0">
+    ${n ? '' : `<div style="padding:36px 0 26px;text-align:center"><p style="font-size:19px;font-weight:900">まだ注文がありません</p><p class="note" style="margin-top:6px">URLを送ると、友だちが書き込めます</p><button class="main" data-a="share" style="margin-top:18px">URLを送る</button></div>`}
+    ${todo.map(t => { const op = shop.open === t.k, q = t.people.reduce((a, p) => a + p.q, 0); return `<div class="it${t.people.some(p => glow.has(p.rid + '|' + t.k)) ? ' new' : ''}"${op ? ' id="now"' : ''}><button data-a="toggle" data-k="${esc(t.k)}" aria-expanded="${op}"><span aria-hidden="true" class="sq"></span><span style="flex:1"><span class="nm">${esc(label(t))}</span>${t.people.map(p => `<span class="by">${esc(p.who)} ${p.q}個${cond(p) ? '　' + esc(cond(p)) : ''}</span>`).join('')}</span><span class="ct">${q}<small>個</small></span></button>${op ? panel(l, t) : ''}</div>`; }).join('')}
     ${done.length ? `<h2 style="padding:16px 0 4px">済んだ商品<span class="note" style="font-weight:500">（押すと編集）</span></h2>${done.map(d => { const op = shop.edit === d.b; return `<div class="dn"${op ? ' id="now"' : ''}><button data-a="edit" data-b="${esc(d.b)}" aria-expanded="${op}"><svg aria-hidden="true" viewBox="0 0 32 32" width="32" height="32" style="flex:none"><rect x="1" y="1" width="30" height="30" rx="9" fill="${d.st === 'in' ? '#ffd51e' : '#e4e0d4'}"/><path d="${d.st === 'in' ? 'M9 16.5l5 5 9-11' : 'M10 16h12'}" fill="none" stroke="#1b1a17" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span style="flex:1"><span style="display:block;font-weight:700;line-height:1.35;overflow-wrap:anywhere">${esc(label(d))}${d.alt ? `（代わりに${esc(d.alt)}）` : ''}</span><span class="by">${esc(d.rows.map(x => x.who + (d.split ? '' : ` ${x.q}個`)).join('・'))}</span>${changed(l, d).map(t => `<span class="by" style="color:#a3280c;font-weight:700">${esc(t)}</span>`).join('')}</span><span style="flex:none;font-weight:700;max-width:44%;text-align:right">${d.st !== 'in' ? WHY[d.st] : !d.sum && !d.free ? '金額未入力' : d.split ? `${yen(d.sum)} ÷ ${d.split}人` : yen(d.yen) + (d.q > 1 ? ' × ' + d.q : '')}</span></button>
       ${op ? `<div class="pn" style="margin:0 -24px">${d.st === 'in' ? `${priceRow(d.split ? '合計金額（税込）' : '単価（税込）')}<div class="two2"><button class="sub" data-a="unbuy">買うものに戻す</button><button class="main" data-a="save">保存</button></div>` : '<button class="sub" data-a="unbuy">買うものに戻す</button>'}</div>` : ''}</div>`; }).join('')}` : ''}
     ${gone.length ? `<h2 style="padding:18px 0 0">削除した注文</h2>${gone.map(({ r, i }) => `<div class="item"><div><b style="font-weight:500;text-decoration:line-through">${esc(label(i))}</b><small>${esc(r.who)} ${Math.max(1, i.q - taken(l, r.rid, key(i)))}個</small></div><button class="pill" data-a="unDrop" data-r="${esc(r.rid)}" data-k="${esc(key(i))}">元に戻す</button></div>`).join('')}` : ''}
-    <div style="margin-top:14px"><button class="item go" data-a="self"><b>注文を手入力で追加</b>${arrow}</button><button class="item go" data-a="share"><b>リンクを送る</b>${arrow}</button></div>
-    <button class="txt" data-a="${view.sure ? 'del' : 'sure'}" style="margin-top:10px;${view.sure ? 'color:#a3280c' : ''}">${view.sure ? '削除する（元に戻せません）' : 'リストを削除'}</button></main>
-    ${n ? `<div class="foot row"><div><div class="note">合計</div><div style="font-size:26px;font-weight:900;line-height:1.2">${yen(totalOf(l))}</div></div><button class="main" data-a="settle" style="width:auto;padding:8px 28px;min-height:54px;font-size:17px">精算する</button></div>` : ''}`;
+    <div style="margin-top:14px"><button class="item go" data-a="self"><b>${mine ? '注文を手入力で追加' : '自分の注文を書く'}</b>${arrow}</button><button class="item go" data-a="share"><b>URLを送る</b>${arrow}</button></div>
+    ${mine ? `<button class="txt" data-a="${view.sure ? 'del' : 'sure'}" style="margin-top:10px;${view.sure ? 'color:#a3280c' : ''}">${view.sure ? '削除する（全員が見られなくなります）' : 'リストを削除'}</button>` : ''}</main>
+    ${n ? `<div class="foot row"><div><div class="note">合計</div><div style="font-size:26px;font-weight:900;line-height:1.2">${yen(totalOf(l))}</div></div><button class="main" data-a="settle" style="width:auto;padding:8px 28px;min-height:54px;font-size:17px">${mine ? '精算する' : '精算を見る'}</button></div>` : ''}`;
   },
   settle() {
-    const l = lists()[view.id]; if (!l) return V.none();
+    const l = read(view.id), self = own(view.id), her = esc(san(l?.me || '')); if (!l) return V.none();
     const all = peopleOf(l), ps = all.filter(p => !p.mine), mine = all.find(p => p.mine), rest = ps.filter(p => p.open), take = rest.filter(p => p.due > 0 || p.lack), give = rest.filter(p => p.due < 0), add = a => Math.abs(a.reduce((x, p) => x + p.due, 0)), todo = todoOf(l), lack = doneOf(l).filter(d => d.st === 'in' && !d.sum && !d.free);
     const names = a => a.slice(0, 3).map(label).join('、') + (a.length > 3 ? `、ほか${a.length - 3}品` : ''), some = ps.some(p => p.got !== undefined);
-    return `<header><button class="back" data-a="shop">${backI}リストへ</button><p style="font-size:15px;font-weight:700;margin-top:4px">${take.length ? `まだ受け取っていない金額（${take.length}人）` : give.length ? `返す金額（${give.length}人）` : some ? '精算済み' : esc(l.place) + 'の精算'}</p><div style="font-size:52px;line-height:1.1;font-weight:900">${yen(add(take.length ? take : give))}</div>${take.length && give.length ? `<p style="font-size:17px;font-weight:900">返す金額 ${yen(add(give))}（${give.length}人）</p>` : ''}<p style="font-size:15px;margin-top:4px">立て替え合計 ${yen(ps.reduce((a, p) => a + p.sum, 0))}${mine && mine.sum ? '　自分の分 ' + yen(mine.sum) : ''}</p></header>
+    return `<header><button class="back" data-a="shop">${backI}リストへ</button><p style="font-size:15px;font-weight:700;margin-top:4px">${take.length ? `${self ? 'まだ受け取っていない' : her + 'がまだ受け取っていない'}金額（${take.length}人）` : give.length ? `${self ? '' : her + 'が'}返す金額（${give.length}人）` : some ? '精算済み' : esc(l.place) + 'の精算'}</p><div style="font-size:52px;line-height:1.1;font-weight:900">${yen(add(take.length ? take : give))}</div>${take.length && give.length ? `<p style="font-size:17px;font-weight:900">返す金額 ${yen(add(give))}（${give.length}人）</p>` : ''}<p style="font-size:15px;margin-top:4px">立て替え合計 ${yen(ps.reduce((a, p) => a + p.sum, 0))}${mine && mine.sum ? `　${self ? '自分' : her}の分 ` + yen(mine.sum) : ''}</p></header>
     <main style="padding-top:6px;gap:0">${todo.length ? `<p class="warn" style="margin-top:12px">まだ買っていない商品：${esc(names(todo))}</p>` : ''}${lack.length ? `<p class="warn" style="margin-top:12px">金額未入力：${esc(names(lack))}</p>` : ''}
-    ${ps.map(p => { const on = p.got !== undefined && !p.due, diff = p.got !== undefined && p.due; return `<div class="pay"><div class="row"><div><div style="font-size:17px;font-weight:700">${esc(p.who)}</div><div class="yen">${yen(p.sum)}</div></div>${p.sum || p.lack || p.got ? `<button class="pill" data-a="paid" data-r="${esc(p.rid)}" aria-pressed="${on}" style="display:flex;align-items:center;gap:8px;padding-left:12px">${box(on)}${diff ? p.due > 0 ? '差額も受け取り済み' : '差額は返金済み' : '受け取り済み'}</button>` : ''}</div>${diff ? `<p class="warn">${yen(p.got)}受け取り済み。${p.due > 0 ? `あと${yen(p.due)}受け取る` : `${yen(-p.due)}返す`}</p>` : ''}<div class="things">${p.things.map(t => `<span>${esc(t)}</span>`).join('')}</div><a class="txt" style="display:flex;align-items:center;margin-bottom:-8px" href="${esc(line(bill(l, [p])))}">${esc(san(p.who))}の分をLINEで送る</a></div>`; }).join('') || '<p class="note" style="padding:28px 0;text-align:center">買った商品がまだありません</p>'}
-    ${ps.length ? '<button class="txt" data-a="copyBill" style="margin-top:12px">精算メッセージをコピー</button>' : ''}</main>
-    ${rest.length ? `<div class="foot"><a class="main" href="${esc(line(bill(l, some ? rest : ps)))}">${some ? `未精算の${rest.length}人分をLINEで送る` : '精算をLINEで送る'}</a></div>` : ''}`;
+    ${ps.map(p => { const on = p.got !== undefined && !p.due, diff = p.got !== undefined && p.due; return `<div class="pay"><div class="row"><div><div style="font-size:17px;font-weight:700">${esc(p.who)}</div><div class="yen">${yen(p.sum)}</div></div>${p.sum || p.lack || p.got ? `<button class="pill" data-a="paid" data-r="${esc(p.rid)}" aria-pressed="${on}" style="display:flex;align-items:center;gap:8px;padding-left:12px">${box(on)}${diff ? p.due > 0 ? '差額も受け取り済み' : '差額は返金済み' : '受け取り済み'}</button>` : ''}</div>${diff ? `<p class="warn">${yen(p.got)}受け取り済み。${p.due > 0 ? `あと${yen(p.due)}受け取る` : `${yen(-p.due)}返す`}</p>` : ''}<div class="things">${p.things.map(t => `<span>${esc(t)}</span>`).join('')}</div>${self ? `<a class="txt" style="display:flex;align-items:center;margin-bottom:-8px" href="${esc(line(bill(l, [p])))}">${esc(san(p.who))}の分をLINEで送る</a>` : ''}</div>`; }).join('') || '<p class="note" style="padding:28px 0;text-align:center">買った商品がまだありません</p>'}
+    ${ps.length && self ? '<button class="txt" data-a="copyBill" style="margin-top:12px">精算メッセージをコピー</button>' : ''}</main>
+    ${rest.length && self ? `<div class="foot"><a class="main" href="${esc(line(bill(l, some ? rest : ps)))}">${some ? `未精算の${rest.length}人分をLINEで送る` : '精算をLINEで送る'}</a></div>` : ''}`;
   },
-  none: () => `<header><h1>リストが見つかりません</h1></header><main><p>リンクが途中で切れているか、別のブラウザで作成したリストです。届いたメッセージのリンクを、もう一度開いてください。</p><button class="main" data-a="home">ホームへ</button></main>`
+  none: () => `<header><h1>${view.gone ? 'リストは削除されました' : 'リストが見つかりません'}</h1></header><main><p>${view.gone ? 'リストを作った人が削除しました。' : 'URLが途中で切れているか、リストが削除されています。届いたURLをもう一度開いてください。'}</p><button class="main" data-a="home">ホームへ</button></main>`
 };
 const priceRow = s => `<div class="row"><label for="price">${s}</label><div style="display:flex;align-items:center;gap:6px;font-size:20px;font-weight:900;flex:none">¥<input id="price" inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="あとでOK" value="${esc(shop.price)}" style="width:124px;text-align:right;font-size:19px"></div></div><p class="warn" id="over"></p>`;
 function panel(l, t) {
   const short = t.people.reduce((a, p) => a + p.q - shop.n[p.rid], 0), many = t.people.length > 1 || t.people[0].q > 1, sum = t.people.reduce((a, p) => a + shop.n[p.rid], 0);
   const everyone = [['me', l.me], ...l.reqs.filter(r => r.rid !== 'me').map(r => [r.rid, r.who])];
   return `<div class="pn">${t.u ? `<a href="${esc(t.u)}" target="_blank" rel="noopener noreferrer" style="color:inherit;font-weight:700;overflow-wrap:anywhere">商品ページを見る</a>` : ''}
-  ${shop.split ? `<div class="f"><div class="l" id="pl">割り勘する人</div><div role="group" aria-labelledby="pl" class="chips">${everyone.map(([r, w]) => `<button class="chip" data-a="sw" data-r="${esc(r)}" aria-pressed="${shop.who.includes(r)}">${r === 'me' ? '自分' : esc(w)}</button>`).join('')}</div></div>`
+  ${shop.split ? `<div class="f"><div class="l" id="pl">割り勘する人</div><div role="group" aria-labelledby="pl" class="chips">${everyone.map(([r, w]) => `<button class="chip" data-a="sw" data-r="${esc(r)}" aria-pressed="${shop.who.includes(r)}">${r === meOf(l.id) ? '自分' : esc(w)}</button>`).join('')}</div></div>`
     : many ? `<div class="f"><div class="l">個数</div>${t.people.map(p => `<div class="row"><span style="font-weight:700">${esc(p.who)}<span class="note">（注文${p.q}個）</span></span>${stepper('cnt', p.rid, shop.n[p.rid], p.who)}</div>`).join('')}</div>` : ''}
   ${short && sum && !shop.split ? `<div class="f"><div class="l" id="rl">残り${short}個</div><div class="seg" role="group" aria-labelledby="rl"><button data-a="rest" data-v="keep" aria-pressed="${shop.rest === 'keep'}">あとで買う</button><button data-a="rest" data-v="out" aria-pressed="${shop.rest === 'out'}">売り切れ</button></div></div>` : ''}
   ${t.people.some(p => p.out) && !shop.split ? `<div class="f"><label for="alt">代わりに買った商品</label><input id="alt" maxlength="${NAME}" autocomplete="off" enterkeyhint="done" placeholder="代わりのものを買った場合のみ" value="${esc(shop.alt)}"></div>` : ''}
@@ -335,17 +443,28 @@ function panel(l, t) {
   <div class="row"><button class="txt" data-a="split">${shop.split ? '割り勘をやめる' : '割り勘にする'}</button><button class="txt" data-a="drop">注文を削除</button></div></div>`;
 }
 function mineHtml() {
-  const { m } = view; if (!m.items.length) return '';
-  return `<div class="soft"><h2>自分の注文</h2>${m.items.map((i, x) => i.del ? `<div class="item"><div><b style="font-weight:500;text-decoration:line-through">${esc(label(i))}</b><small>${m.sent ? 'キャンセル（未送信）' : 'キャンセル'}</small></div><button class="pill" data-a="unRm" data-i="${x}">元に戻す</button></div>` : `<div class="item" style="flex-wrap:wrap"><div style="flex:1 1 108px"><b>${esc(label(i))}</b><small>${esc(cond(i))}</small></div><span class="ctl">${stepper('mq', x, i.q, label(i))}<button class="pill" style="padding:0 11px" data-a="rm" data-i="${x}">取消</button></span></div>`).join('')}</div>`;
+  const l = read(view.id), r = l && mineOf(l), off = view.off || []; if (!r) return '';
+  const p = peopleOf(l).find(x => x.rid === r.rid), extra = l.buys.filter(x => x.rid === r.rid && !x.q), more = todoOf(l).length;
+  const row = i => {
+    const b = l.buys.filter(x => x.rid === r.rid && x.k === key(i) && x.q), had = b.reduce((a, x) => a + x.q, 0), left = i.q - had, part = left > 0 || b.length > 1;
+    if (i.del && !had) return `<div class="item"><div><b style="font-weight:500;text-decoration:line-through">${esc(label(i))}</b><small>注文が削除されました</small></div><button class="pill" data-a="unDrop" data-r="${esc(r.rid)}" data-k="${esc(key(i))}">元に戻す</button></div>`;
+    const s = b.map(x => (x.st === 'in' ? '購入済み' : x.st === 'out' ? '売り切れ' : '高いので見送り') + (part ? ` ${x.q}個` : '') + (x.st === 'in' ? `　${x.sum || x.free ? yen(x.sum) : '金額はまだ'}${x.split ? `（${x.split}人で割り勘）` : ''}` : '') + (x.alt ? `　代わりに${x.alt}` : ''));
+    return `<div class="item" style="flex-wrap:wrap"><div style="flex:1 1 108px"><b>${esc(label(i))}${left > 0 ? '' : ` ${i.q}個`}</b>${s.map(t => `<small style="color:var(--ink);font-weight:700">${esc(t)}</small>`).join('')}${left > 0 ? `<small>${esc(cond(i))}</small>` : ''}</div>${left > 0 && !i.del ? `<span class="ctl">${stepper('mq', key(i), i.q, label(i))}${had ? '' : `<button class="pill" style="padding:0 11px" data-a="rm" data-k="${esc(key(i))}">取消</button>`}</span>` : ''}</div>`;
+  };
+  const rows = r.items.map(row).join('') + off.map((i, x) => r.items.some(y => key(y) === key(i)) ? '' : `<div class="item"><div><b style="font-weight:500;text-decoration:line-through">${esc(label(i))}</b><small>取り消しました</small></div><button class="pill" data-a="unRm" data-i="${x}">元に戻す</button></div>`).join('');
+  return `${p && (p.sum || p.lack || p.got) ? `<div class="news" style="margin:0 0 14px;padding-bottom:12px"><div class="row"><b>支払い${more ? '（買い物中）' : ''}</b><b style="font-size:26px;line-height:1.2">${yen(p.sum)}</b></div>${p.lack ? `<p class="note">金額がまだの商品が${p.lack}品あります</p>` : ''}${extra.length ? `<p class="note">${esc(extra.map(thing).join('、'))}</p>` : ''}${p.got === undefined ? '' : `<p style="font-weight:700">${!p.due ? '支払い済み' : `${yen(p.got)}支払い済み。${p.due > 0 ? `あと${yen(p.due)}` : `${yen(-p.due)}戻ります`}`}</p>`}</div>` : ''}
+  ${rows ? `<div class="soft"><h2>自分の注文</h2>${rows}${r.items.some(i => !i.del && i.q > taken(l, r.rid, key(i))) ? `<p class="note" style="margin-top:8px">${esc(san(l.me))}のリストに入っています。買う前なら、このページで変更できます。</p>` : ''}</div>` : ''}`;
 }
+const wanted = l => { const me = meOf(l.id); return l.reqs.filter(r => r.rid !== me).flatMap(r => live(r.items).map(i => ({ ...i, who: r.who }))).slice(-60); };
 function othersHtml() {
-  const s = view.h.seen || [], more = view.h.more || 0; if (!s.length && !more) return '';
-  return `<div class="soft"><h2>ほかの人の注文</h2>${s.map((x, i) => { const on = live(view.m.items).some(y => key(y) === key(x)); return `<div class="item"><div><b>${esc(label(x))}</b><small>${esc(x.who)} ${x.q}個</small></div><button class="pill" data-a="too" data-i="${i}" aria-pressed="${on}">${on ? '追加済み' : '自分も'}</button></div>`; }).join('')}${more ? `<p class="note" style="margin-top:8px">ほか${more}品</p>` : ''}</div>`;
+  const l = read(view.id), s = l ? wanted(l) : []; if (!s.length) return '';
+  const m = live(mineOf(l)?.items || []);
+  return `<div class="soft"><h2>ほかの人の注文</h2>${s.map(x => { const on = m.some(y => key(y) === key(x)); return `<div class="item"><div><b>${esc(label(x))}</b><small>${esc(x.who)} ${x.q}個</small></div><button class="pill" data-a="too" data-k="${esc(key(x))}" aria-pressed="${on}">${on ? '追加済み' : '自分も'}</button></div>`; }).join('')}</div>`;
 }
 
 /* ---------- 送る文面 ---------- */
-const inviteText = l => `${l.place}に行くので、ほしいものがあれば${l.due ? when(l.due) + 'までに' : ''}下のリンクから書いてください。`;
-const askText = l => ($('msg')?.value ?? view.msg).trim() + '\n' + link(askLink(l));
+const inviteText = l => `${own(l.id) ? '' : san(l.me) + 'が'}${l.place}に行くので、ほしいものがあれば${l.due ? when(l.due) + 'までに' : ''}下のURLから書いてください。`;
+const askText = l => ($('msg')?.value ?? view.msg).trim() + '\n' + lineUrl(l.id);
 const urlIn = s => (s.match(/https:\/\/[^\s　]+/i) || [''])[0];
 const needNick = () => { const s = form.item.trim(), u = urlIn(s); return !!u && !s.replace(u, '').trim(); };
 function pending() {
@@ -356,8 +475,8 @@ function pending() {
 }
 // すでに入っている品の名前を打ったら、まだ触っていない欄をその品の内容に合わせる
 function sync() {
-  const p = pending(), r = view.local && view.h.reqs.find(x => view.m.who.trim() === view.h.me ? x.rid === 'me' : x.who === view.m.who.trim());
-  const y = p && live(view.local ? r?.items || [] : view.m.items).find(i => key(i) === key(p)), q = y ? y.q - (r ? taken(view.h, r.rid, key(y)) : 0) : 0, on = q > 0, t = form.t;
+  const l = read(view.id), p = pending(), who = (view.who || '').trim(), r = l && (view.hand ? l.reqs.find(x => who === l.me ? x.rid === 'me' : x.who === who) : mineOf(l));
+  const y = p && live(r?.items || []).find(i => key(i) === key(p)), q = y ? y.q - taken(l, r.rid, key(y)) : 0, on = q > 0, t = form.t;
   if (!t.q) form.q = on ? q : 1; if (!t.out) form.out = on ? y.out : 0;
   if (!t.max) { form.max = on && y.max ? String(y.max) : ''; if (form.max) form.cap = true; }
   form.dup = on ? `${q}個入力済みです。変更すると上書きされます` : ''; showForm();
@@ -368,47 +487,32 @@ function showForm() {
   if (document.activeElement !== $('max')) $('max').value = form.max;
   $('capRow').hidden = !form.cap; document.querySelector('[data-a=cap]').hidden = form.cap; $('nickBox').hidden = !needNick(); $('dup').textContent = form.dup || '';
 }
-const sig = m => JSON.stringify([m.who.trim(), live(m.items).map(i => [key(i), i.n, i.q, i.out, i.max])]);
-const replyOf = () => { const p = pending(), m = view.m; return { ...m, items: p && !p.long ? putItem(m.items, p).items : m.items, v: Math.max(Math.floor(Date.now() / 1000), (m.v || 0) + 1) }; };
-// 初めて送る・変更・もう一度開く、で文面を変える
-const kindOf = m => !m.sent || !JSON.parse(m.sent)[1].length ? 'new' : sig(m) === m.sent ? m.kind || 'new' : 'change';
-const replyText = m => {
-  const a = live(m.items), me = view.h.me;
-  return `${san(me)}、${m.who.trim()}です。\n${!a.length ? '注文は全部キャンセルでお願いします。' : `${kindOf(m) === 'change' ? '注文をこれに変更してください。' : 'これをお願いします。'}\n${a.map(i => `・${label(i)} ×${i.q}${cond(i) ? `（${cond(i)}）` : ''}`).join('\n')}`}\n\n${san(me)}がこのリンクを開くと、${a.length ? '注文がリストに入ります' : 'リストに反映されます'}。\n${link(replyLink(view.h, m))}`;
-};
-function bill(l, ps) { return `${l.place}の精算です。\n\n` + ps.map(p => `${san(p.who)} ${yen(p.sum)}${p.got !== undefined && p.due ? `（${yen(p.got)}受け取り済み、${p.due > 0 ? '残り' + yen(p.due) : yen(-p.due) + 'を返金します'}）` : p.lack ? '（金額未定の商品あり）' : ''}\n${p.things.map(t => '・' + t.replace('金額未入力', '金額未定')).join('\n')}`).join('\n\n') + ''; }
+function bill(l, ps) { return `${l.place}の精算です。\n\n` + ps.map(p => `${san(p.who)} ${yen(p.sum)}${p.got !== undefined && p.due ? `（${yen(p.got)}受け取り済み、${p.due > 0 ? '残り' + yen(p.due) : yen(-p.due) + 'を返金します'}）` : p.lack ? '（金額未定の商品あり）' : ''}\n${p.things.map(t => '・' + t.replace('金額未入力', '金額未定')).join('\n')}`).join('\n\n') + `\n\nリスト\n${lineUrl(l.id)}`; }
 
 /* ---------- 描く ---------- */
 function draw() {
-  app.innerHTML = (LIVE ? '' : '<div id="demo">お試し版（リンクは使えません）<button data-a="home">最初に戻る</button></div>') + V[view.name]();
+  app.innerHTML = V[view.name](); glow.clear();
+  const l = view.id && read(view.id); document.title = l ? `${l.place}の買い物リスト - ついでに` : 'ついでに - 買い出しの注文リスト';
   if (view.name === 'home') dueText();
   sendBar(); over();
 }
 function dueText() { const t = dueAt(); $('dueText').textContent = Number.isNaN(t) ? '日時を指定してください' : t ? dueLabel(t) : ''; }
-function sendBar() { // 送る前・変更あり・送信ずみを、消えない表示で見分けられるようにする
-  const a = $('send'); if (!a) return;
-  if (view.name === 'share') { const l = lists()[view.id]; if (l) a.href = line(askText(l)); return; }
-  const m = replyOf(), n = live(m.items).length, me = view.h.me, same = m.sent && sig(m) === m.sent;
-  $('st').textContent = same ? (m.how === 'copy' ? `${clock(m.at)}にコピーしました。${san(me)}に送ってください` : `${clock(m.at)}にLINEを開きました。LINEで送信するまで${san(me)}には届きません`) : m.sent ? (n ? '変更はまだ送っていません' : 'キャンセルはまだ送っていません') : n ? `まだ送っていません（${n}品）` : '';
-  a.textContent = same ? (m.how === 'copy' ? 'LINEで送る' : 'LINEをもう一度開く') : m.sent ? (n ? '変更をLINEで送る' : 'キャンセルをLINEで送る') : 'LINEで送る';
-  a.className = same ? 'sub' : 'main';
-  a.href = m.who.trim() && (n || m.sent) ? line(replyText(m)) : '#';
-}
+function sendBar() { const l = view.name === 'share' && read(view.id); if (l) $('send').href = line(askText(l)); }
 function over() {
   const e = $('over'); if (!e) return;
-  const v = digits(shop.price), t = shop.open && !shop.split && todoOf(lists()[view.id]).find(x => x.k === shop.open);
+  const v = digits(shop.price), t = shop.open && !shop.split && todoOf(read(view.id)).find(x => x.k === shop.open);
   const bad = t ? t.people.filter(p => p.max && v > p.max && shop.n[p.rid]) : [];
   const no = t && shop.alt.trim() ? t.people.filter(p => !p.out && shop.n[p.rid]) : [];
   e.textContent = [bad.length && bad.map(p => `${san(p.who)}の上限（${yen(p.max)}）`).join('、') + 'を超えています', no.length && no.map(p => san(p.who)).join('、') + 'は、売り切れなら「買わない」を選んでいます', v >= 100000 && `${yen(v)} で間違いないですか`, /[.．]/.test(shop.price) && `小数点以下は切り捨てます（${yen(v)}）`].filter(Boolean).join('。');
 }
 // 押したボタンが指の下から動かないように、増えた高さのぶん画面を送る
 function inPlace(sel) {
-  const top = document.querySelector(sel)?.getBoundingClientRect().top;
-  $('mine').innerHTML = mineHtml(); $('others').innerHTML = othersHtml(); sendBar();
-  const now = document.querySelector(sel)?.getBoundingClientRect().top; if (top !== undefined && now !== undefined) scrollBy(0, now - top);
+  const el = sel ? document.querySelector(sel) : document.activeElement?.id && $('item') ? document.activeElement : null, top = el?.getBoundingClientRect().top;
+  $('mine').innerHTML = mineHtml(); $('others').innerHTML = othersHtml();
+  const now = (sel ? document.querySelector(sel) : el)?.getBoundingClientRect().top; if (top !== undefined && now !== undefined) scrollBy(0, now - top);
 }
 const showNow = () => $('now')?.scrollIntoView({ block: 'nearest' });
-const saveMine = () => { const { h, m } = view, a = get('mine', {}); a[h.id] = { ...m, draft: form.item.trim() ? form : undefined }; set('mine', a); if (m.who.trim()) set('name', m.who.trim()); };
+const saveForm = () => { if (view.name !== 'ask' || view.hand) return; form.item.trim() ? set('f.' + view.id, form) : drop('f.' + view.id); };
 async function copy(text, ok) {
   try { await navigator.clipboard.writeText(text); toast(ok); return true; }
   catch { const t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(t); t.select(); const y = document.execCommand('copy'); t.remove(); toast(y ? ok : 'コピーできませんでした'); return y; }
@@ -419,78 +523,34 @@ const formOk = must => {
   if (!p && (must || form.q > 1 || form.out || digits(form.max))) { toast(must ? '商品を入力してください' : '商品が未入力です'); $('item').focus(); return false; }
   return true;
 };
-function readyReply(how) {
-  const m0 = view.m;
-  if (!m0.who.trim()) { toast('名前を入力してください'); $('who').focus(); return false; }
-  if (!formOk(false)) return false;
-  const m = replyOf(); if (!live(m.items).length && !m.sent) { toast('商品を入力してください'); $('item').focus(); return false; }
-  m.items = live(m.items); m.kind = kindOf(m); m.sent = sig(m); m.at = Date.now(); m.how = how; view.m = m; form = blank(); saveMine(); return true;
-}
-
-/* ---------- 届いたお願いを入れる ---------- */
 const unique = (l, who, rid) => { let w = who, n = 2; while (w === l.me || l.reqs.some(y => y.rid !== rid && y.who === w)) w = who + n++; return w; };
-function receive(r, how = 'replace') {
-  const l = lists()[r.h.id];
-  if (!l) { if (r.rid === device()) { openAsk({ ...r.h, seen: [] }, how); return toast('自分の注文です。ここで変更できます'); } return go('other', { r }, how); }
-  const old = l.reqs.find(x => x.rid === r.rid || x.alias?.includes(r.rid));
-  if (old && r.v <= old.v) {
-    go('shop', { id: l.id }, how);
-    return toast(r.v < old.v ? `これは古い注文です。${san(old.who)}の新しい注文がリストに入っています` : `${san(old.who)}の注文は、もうリストに入っています` + (old.items.some(i => i.del) ? '。削除した商品は「削除した注文」から戻せます' : ''));
+// 自分の注文に入れる。同じ名前の人がもういるときは、先に本人かどうかを聞く
+function order(p) {
+  const id = view.id, l = read(id), rid = meOf(id), who = view.who.trim();
+  if (!who) { toast('名前を入力してください'); $('who').focus(); return ''; }
+  if (!l.reqs.some(r => r.rid === rid) && !view.apart) {
+    const t = who === l.me ? 'me' : l.reqs.find(r => r.rid !== 'me' && r.who === who)?.rid;
+    if (t) { view.twin = { rid: t, p }; draw(); $('twin').scrollIntoView({ block: 'center' }); return ''; }
   }
-  const twin = !old && l.reqs.find(x => x.rid !== 'me' && x.who === r.who);
-  if (twin) return go('same', { id: l.id, r, twin: twin.rid }, how);
-  merge(l.id, old?.rid, r, how);
+  const note = mut(id, l => { let r = l.reqs.find(x => x.rid === rid); if (!r) l.reqs.push(r = { rid, who: unique(l, who), t: Date.now(), items: [] }); const x = putItem(r.items, p, taken(l, rid, key(p))); r.items = x.items; return x.note; });
+  view.twin = null; view.who = mineOf(read(id)).who; set('name', who); return note;
 }
-function merge(id, rid, r, how) {
-  const msg = mut(id, l => {
-    let q = l.reqs.find(y => y.rid === rid); const first = !q, before = q ? live(q.items) : [], a = [];
-    if (first) l.reqs.push(q = { rid: r.rid, who: unique(l, r.who), base: r.who, v: 0, items: [] });
-    if (q.rid !== r.rid) { // 手で入れた人・別の端末の人とまとめる
-      q.alias = [...(q.alias || []), q.rid]; l.buys.forEach(x => { if (x.rid === q.rid) x.rid = r.rid; });
-      if (q.rid in l.paid) { l.paid[r.rid] = l.paid[q.rid]; delete l.paid[q.rid]; } q.rid = r.rid; q.base = r.who;
-    }
-    const card = (l.news || []).find(x => x.from && (x.rid === r.rid || x.rid === rid)), from = card ? card.from : before, names = card?.names || [];
-    if (q.base !== r.who) { names.push(`名前が「${q.who}」から「${r.who}」に変わりました`); q.base = r.who; q.who = unique(l, r.who, q.rid); l.buys.forEach(x => { if (x.rid === q.rid) x.who = q.who; }); }
-    const next = r.items.map(i => ({ ...i, del: !!q.items.find(o => key(o) === key(i))?.del }));
-    const kept = q.items.filter(o => o.hand && !next.some(i => key(i) === key(o)));
-    next.forEach(i => {
-      const o = from.find(y => key(y) === key(i)), had = taken(l, q.rid, key(i), 'in');
-      if (i.del) return a.push(`${label(i)}は前に削除したので、リストに入れていません`);
-      if (!o) return a.push(`${label(i)} ${i.q}個を追加`);
-      if (o.q !== i.q) a.push(`${label(i)} ${o.q}個 → ${i.q}個` + (had > i.q ? `（もう${had}個買っています）` : ''));
-      if (cond(o) !== cond(i)) a.push(`${label(i)}：${cond(i) || '売り切れなら買わない'}`);
-    });
-    from.filter(o => !next.some(i => key(i) === key(o)) && !kept.some(k => key(k) === key(o))).forEach(o => { const had = taken(l, q.rid, key(o), 'in'); a.push(`${label(o)}をキャンセル` + (had ? `（もう${had}個買っています）` : '')); });
-    live(kept).forEach(o => a.push(`${label(o)}は手入力した注文なので残しています`));
-    a.unshift(...names);
-    q.items = [...next, ...kept]; q.v = r.v; q.hand = false;
-    if (first) return r.items.length ? `${san(q.who)}の注文${r.items.length}品を追加しました` : `${san(q.who)}のキャンセルです（注文はリストにありません）`;
-    l.news = (l.news || []).filter(x => x !== card);
-    if (!a.length) return card ? `${san(q.who)}の注文が元の内容に戻りました` : `${san(q.who)}の注文に変更はありません`;
-    l.news.unshift({ rid: r.rid, t: `${san(q.who)}が注文を変更しました`, a, from, names }); return '';
-  });
-  go('shop', { id }, how); if (msg) toast(msg);
+function ordered(note, p) {
+  if (!note) return; form = blank(); saveForm(); draw(); toast(note);
+  const i = mineOf(read(view.id)).items.findIndex(x => key(x) === key(p)), row = $('mine').querySelectorAll('.item')[i]; row?.classList.add('new'); row?.scrollIntoView({ block: 'center' });
 }
 function route() {
-  const s = location.hash.slice(1), kind = s.slice(0, 2);
-  if (kind !== 'q-' && kind !== 'r-') return history.state?.name ? (cur = history.state, restore(cur)) : go('home', {}, 'replace');
-  const a = unpack(s.slice(2)), h = readHead(a);
-  if (!h) return go('none', {}, 'replace');
-  if (kind === 'q-') {
-    if (lists()[h.id]) return go('shop', { id: h.id }, 'replace');
-    h.seen = (Array.isArray(a[5]) ? a[5] : []).slice(0, 40).map(x => ({ n: str(x?.[0], NAME), who: str(x?.[1], 20), q: int(x?.[2], 1, 99), u: web(x?.[3]) })).filter(x => x.n || x.u); h.more = int(a[6], 0, 999);
-    return openAsk(h, 'replace');
-  }
-  const r = { h, rid: str(a[5], 20), who: str(a[6], 20) || '名前なし', v: int(a[7], 0, 1e11), items: cleanItems(a[8]) };
-  if (!r.rid || r.rid === 'me') return go('none', {}, 'replace');
-  receive(r);
+  const id = location.hash.slice(1), st = history.state;
+  if (st?.name && (st.id || '') === id) { cur = st; return restore(st); }
+  if (!id) return go('home', {}, 'replace');
+  /^[a-z0-9]{20,40}$/.test(id) ? enter(id, 'replace') : go('none', {}, 'replace');
 }
 
 /* ---------- 操作 ---------- */
 const press = (a, fn) => document.querySelectorAll(`[data-a=${a}]`).forEach((x, i) => x.setAttribute('aria-pressed', fn(x, i)));
 const act = {
   home: () => backTo('home'),
-  open: b => go('shop', { id: b.dataset.id }),
+  open: b => enter(b.dataset.id, 'push'),
   due: b => {
     make.due = +b.dataset.i; if (make.due === 2 && !make.at) make.at = localInput(Date.now() + 86400e3);
     press('due', (x, i) => i === make.due); $('at').hidden = make.due !== 2; $('at').value = make.at; dueText();
@@ -500,108 +560,85 @@ const act = {
     if (!place) { toast('行き先を入力してください'); return $('place').focus(); }
     if (Number.isNaN(due) || due && due < Date.now()) return toast('締切が過去の日時になっています');
     if (!me) { toast('名前を入力してください'); return $('me').focus(); }
-    const l = { id: uid() + uid(), place, me, due, made: Date.now(), reqs: [], buys: [], paid: {} }, a = lists();
-    a[l.id] = l; set('lists', a); set('name', me);
-    go('share', { id: l.id, fresh: true, msg: inviteText(l) });
-    if (!canSave) toast('このブラウザでは保存できません。プライベートモードを解除してください');
+    const id = uid() + uid() + uid() + uid(), d = { place, me, due, made: Date.now() };
+    setRec(id, { own: true, at: Date.now(), d }); send(id, { '': d }); set('name', me);
+    go('share', { id, fresh: true, msg: inviteText(read(id)) });
+    if (!canSave) toast('このブラウザには履歴が残りません。URLをコピーして控えてください');
   },
-  share: () => { const l = lists()[view.id]; go('share', { id: l.id, msg: inviteText(l) }); },
+  share: () => { const l = read(view.id); go('share', { id: l.id, msg: inviteText(l) }); },
   shop: () => backTo('shop', { id: view.id }),
   settle: () => go('settle', { id: view.id }),
-  self: () => localAsk(view.id),
-  copyAsk: () => copy(askText(lists()[view.id]), 'コピーしました'),
-  pick: b => { view.other = false; view.m.who = b.dataset.n; sync(); draw(); },
-  pickOther: () => { view.other = true; view.m.who = ''; sync(); draw(); $('who').focus(); },
-  q: b => { form.t.q = 1; form.q = int(form.q + +b.dataset.d, 1, 99); showForm(); if (!view.local) saveMine(); sendBar(); },
-  out: b => { form.t.out = 1; form.out = +b.dataset.i; showForm(); if (!view.local) saveMine(); sendBar(); },
+  self: () => own(view.id) ? go('ask', { id: view.id, hand: true, who: read(view.id).me }) : backTo('ask', { id: view.id }),
+  copyUrl: () => copy(urlOf(view.id), 'URLをコピーしました'),
+  shareUrl: async () => { try { await navigator.share({ title: document.title, text: $('msg').value.trim(), url: urlOf(view.id) }); } catch (e) { if (e.name !== 'AbortError') copy(urlOf(view.id), 'URLをコピーしました'); } },
+  pick: b => { view.other = false; view.who = b.dataset.n; sync(); draw(); },
+  pickOther: () => { view.other = true; view.who = ''; sync(); draw(); $('who').focus(); },
+  q: b => { form.t.q = 1; form.q = int(form.q + +b.dataset.d, 1, 99); showForm(); saveForm(); },
+  out: b => { form.t.out = 1; form.out = +b.dataset.i; showForm(); saveForm(); },
   cap: () => { form.cap = true; showForm(); $('max').focus(); },
   add: () => {
-    if (view.local && !view.m.who.trim()) { toast('名前を入力してください'); return $('who').focus(); }
+    if (view.hand && !view.who.trim()) { toast('名前を入力してください'); return $('who').focus(); }
     if (!formOk(true)) return;
     const { long, ...p } = pending();
-    if (view.local) {
-      const who = view.m.who.trim(), note = mut(view.id, l => {
-        const mine = who === l.me; let r = l.reqs.find(x => mine ? x.rid === 'me' : x.who === who && x.rid !== 'me');
-        if (!r) l.reqs.push(r = { rid: mine ? 'me' : 'h' + uid(), who, base: who, v: 0, hand: true, items: [] });
-        const x = putItem(r.items, { ...p, hand: true }, taken(l, r.rid, key(p))); r.items = x.items; return x.note;
-      });
-      view.h = lists()[view.id]; view.other = false; form = blank(); draw(); return toast(`${san(who)}の分：${note}`);
-    }
-    const x = putItem(view.m.items, p); view.m.items = x.items; form = blank(); saveMine(); draw(); toast(x.note);
-    const row = $('mine').querySelectorAll('.item')[x.items.findIndex(i => key(i) === key(p))]; row.classList.add('new'); row.scrollIntoView({ block: 'start' });
-  },
-  mq: b => { const i = view.m.items[+b.dataset.x]; i.q = int(i.q + +b.dataset.d, 1, 99); b.parentNode.querySelector('output').textContent = i.q; saveMine(); sendBar(); },
-  rm: b => { view.m.items[+b.dataset.i].del = true; saveMine(); inPlace(`#mine .item:nth-of-type(${+b.dataset.i + 1})`); },
-  unRm: b => { view.m.items[+b.dataset.i].del = false; saveMine(); inPlace(`#mine .item:nth-of-type(${+b.dataset.i + 1})`); },
-  too: b => {
-    const s = view.h.seen[+b.dataset.i]; if (live(view.m.items).some(y => key(y) === key(s))) return toast('追加済みです。個数は「自分の注文」で変更できます');
-    const x = putItem(view.m.items, { n: s.n, u: s.u, q: 1, out: 0, max: 0 }); view.m.items = x.items; saveMine(); inPlace(`[data-a=too][data-i="${b.dataset.i}"]`); toast(x.note);
-  },
-  copyReply: async () => { if (!readyReply('copy')) return; const t = replyText(view.m); draw(); if (!await copy(t, `コピーしました`)) { view.m.sent = ''; saveMine(); sendBar(); } },
-  joinIn: () => { const r = view.r; openAsk({ ...r.h, seen: r.items.map(i => ({ n: i.n, u: i.u, who: r.who, q: i.q })) }); },
-  sameYes: () => {
-    const { id, twin, r } = view, l0 = lists()[id], old = l0.reqs.find(x => x.rid === twin); merge(id, twin, r, 'replace');
-    mut(id, l => { const c = l.news?.[0]; if (c?.rid === r.rid) c.undo = { old, r, ids: l0.buys.map(x => x.b).join() }; });
-    draw();
-  },
-  apart: b => {
-    const l0 = lists()[view.id], { old, r, ids } = l0.news[+b.dataset.i].undo;
-    if (l0.buys.map(x => x.b).join() !== ids) return toast('まとめた後に買い物の記録が変わったため、分けられません');
-    mut(view.id, l => {
-      l.reqs = l.reqs.map(x => x.rid === r.rid ? old : x); l.buys.forEach(x => { if (x.rid === r.rid) x.rid = old.rid; });
-      if (r.rid in l.paid) { l.paid[old.rid] = l.paid[r.rid]; delete l.paid[r.rid]; } l.news.splice(+b.dataset.i, 1);
+    if (!view.hand) return ordered(order(p), p);
+    const who = view.who.trim(), note = mut(view.id, l => {
+      const mine = who === l.me; let r = l.reqs.find(x => mine ? x.rid === 'me' : x.who === who && x.rid !== 'me');
+      if (!r) l.reqs.push(r = { rid: mine ? 'me' : 'h' + uid(), who, t: Date.now(), items: [] });
+      const x = putItem(r.items, p, taken(l, r.rid, key(p))); r.items = x.items; return x.note;
     });
-    merge(view.id, undefined, r, 'replace');
+    view.other = false; form = blank(); draw(); toast(`${san(who)}の分：${note}`);
   },
-  sameNo: () => merge(view.id, undefined, view.r, 'replace'),
-  newsOk: b => { mut(view.id, l => { l.news.splice(+b.dataset.i, 1); }); draw(); },
+  twinYes: () => { const { rid, p } = view.twin; view.twin = null; if (rid === 'me') { setRec(view.id, { own: true }); drop('f.' + view.id); return go('shop', { id: view.id }, 'replace'); } setRec(view.id, { rid }); ordered(order(p), p); },
+  twinNo: () => { const { p } = view.twin; view.apart = true; view.twin = null; ordered(order(p), p); },
+  mq: b => mine(b.dataset.x, (i, l, r) => { const q = int(i.q + +b.dataset.d, Math.max(1, taken(l, r.rid, key(i))), 99); b.parentNode.querySelector('output').textContent = i.q = q; }),
+  rm: b => { mine(b.dataset.k, (i, l, r) => { r.items = r.items.filter(x => x !== i); view.off = [...(view.off || []).filter(x => key(x) !== key(i)), { ...i }]; }); inPlace('#mine .soft h2'); },
+  unRm: b => { const i = view.off[+b.dataset.i]; mut(view.id, l => { const r = mineOf(l); if (!r.items.some(x => key(x) === key(i))) r.items.push({ ...i, t: Date.now() }); }); view.off = view.off.filter(x => x !== i); inPlace('#mine .soft h2'); },
+  too: b => {
+    const l = read(view.id), s = wanted(l).find(x => key(x) === b.dataset.k); if (!s) return refresh();
+    if (live(mineOf(l)?.items || []).some(y => key(y) === key(s))) return toast('追加済みです。個数は「自分の注文」で変更できます');
+    const note = order({ n: s.n, u: s.u, q: 1, out: 0, max: 0 }); if (note) { inPlace(`[data-a=too][data-k="${CSS.escape(b.dataset.k)}"]`); toast(note); }
+  },
   toggle: b => {
     const k = b.dataset.k, was = shop.open === k, msg = leave(); shop = closed();
-    if (!was) { shop.open = k; shop.price = typed[view.id + k] || ''; todoOf(lists()[view.id]).find(x => x.k === k).people.forEach(p => { shop.n[p.rid] = p.q; shop.who.push(p.rid); }); }
+    if (!was) { shop.open = k; shop.price = typed[view.id + k] || ''; todoOf(read(view.id)).find(x => x.k === k).people.forEach(p => { shop.n[p.rid] = p.q; shop.who.push(p.rid); }); }
     panelStep(!was); draw(); showNow(); if (msg) toast(msg);
   },
-  cnt: b => { const r = b.dataset.x, p = todoOf(lists()[view.id]).find(x => x.k === shop.open).people.find(y => y.rid === r); shop.n[r] = Math.min(p.q, Math.max(0, shop.n[r] + +b.dataset.d)); draw(); showNow(); },
+  cnt: b => { const r = b.dataset.x, p = todoOf(read(view.id)).find(x => x.k === shop.open).people.find(y => y.rid === r); shop.n[r] = Math.min(p.q, Math.max(0, shop.n[r] + +b.dataset.d)); draw(); showNow(); },
   rest: b => { shop.rest = b.dataset.v; press('rest', x => x.dataset.v === shop.rest); },
   split: () => { shop.split = !shop.split; draw(); showNow(); },
   sw: b => { const r = b.dataset.r; shop.who = shop.who.includes(r) ? shop.who.filter(x => x !== r) : [...shop.who, r]; b.setAttribute('aria-pressed', shop.who.includes(r)); },
   buy: () => finish('in'), sold: () => finish('out'), high: () => finish('high'),
   drop: () => {
-    const k = shop.open, n = label(todoOf(lists()[view.id]).find(x => x.k === k));
+    const k = shop.open, n = label(todoOf(read(view.id)).find(x => x.k === k));
     mut(view.id, l => l.reqs.forEach(r => r.items.forEach(i => { if (key(i) === k && i.q > taken(l, r.rid, k)) i.del = true; })));
     shop = closed(); draw(); toast(`${n}を削除しました。「削除した注文」から戻せます`);
   },
-  unDrop: b => { mut(view.id, l => { l.reqs.find(r => r.rid === b.dataset.r).items.find(i => key(i) === b.dataset.k).del = false; const n = l.reqs.find(r => r.rid === b.dataset.r).items.find(i => key(i) === b.dataset.k); (l.news || []).forEach(c => { c.a = c.a.filter(t => t !== `${label(n)}は前に削除したので、リストに入れていません`); }); l.news = (l.news || []).filter(c => c.a.length); }); draw(); toast('元に戻しました'); },
-  edit: b => { const id = b.dataset.b, was = shop.edit === id, msg = leave(); shop = closed(); if (!was) { const d = doneOf(lists()[view.id]).find(x => x.b === id); shop.edit = id; shop.price = d.free ? '0' : String((d.split ? d.sum : d.yen) || ''); } panelStep(!was); draw(); showNow(); if (msg) toast(msg); },
+  unDrop: b => { mut(view.id, l => { const i = l.reqs.find(r => r.rid === b.dataset.r)?.items.find(i => key(i) === b.dataset.k); if (i) i.del = false; }); draw(); toast('元に戻しました'); },
+  edit: b => { const id = b.dataset.b, was = shop.edit === id, msg = leave(); shop = closed(); if (!was) { const d = doneOf(read(view.id)).find(x => x.b === id); shop.edit = id; shop.price = d.free ? '0' : String((d.split ? d.sum : d.yen) || ''); } panelStep(!was); draw(); showNow(); if (msg) toast(msg); },
   save: () => { setPrice(digits(shop.price)); shop = closed(); draw(); toast('金額を変更しました'); },
   unbuy: () => {
-    const l = lists()[view.id], d = doneOf(l).find(x => x.b === shop.edit), gone = d.rows.some(x => x.q) && d.rows.filter(x => x.q).every(x => cancelled(l, x));
+    const l = read(view.id), d = doneOf(l).find(x => x.b === shop.edit), gone = d.rows.some(x => x.q) && d.rows.filter(x => x.q).every(x => cancelled(l, x));
     mut(view.id, x => { x.buys = x.buys.filter(y => y.b !== shop.edit); });
     shop = closed(); draw(); toast(gone ? `${label(d)}はキャンセルされているので、リストから消しました` : '買うものに戻しました');
   },
   paid: b => { const r = b.dataset.r; mut(view.id, l => { const p = peopleOf(l).find(x => x.rid === r); if (l.paid[r] === p.sum || !l.buys.some(x => x.rid === r)) delete l.paid[r]; else l.paid[r] = p.sum; }); draw(); },
-  copyBill: () => { const l = lists()[view.id]; copy(bill(l, peopleOf(l).filter(p => !p.mine)), 'コピーしました'); },
+  copyBill: () => { const l = read(view.id); copy(bill(l, peopleOf(l).filter(p => !p.mine)), 'コピーしました'); },
   sure: () => { view.sure = true; draw(); scrollTo(0, 1e6); },
-  del: () => { const a = lists(); delete a[view.id]; set('lists', a); go('home', {}, 'replace'); toast('リストを削除しました'); },
-  demoAsk: () => { const l = lists()[view.id]; openAsk({ id: 'demo' + l.id, place: l.place, me: l.me, due: l.due, seen: [{ n: 'ディナーロール', who: 'けんた', q: 1, u: '' }, { n: 'サーモン', who: 'さおり', q: 1, u: '' }] }); },
-  demoReply: () => {
-    const h = lists()[view.id], v = Math.floor(Date.now() / 1000);
-    [['みか', [['ディナーロール', 1], ['キッチンペーパー', 1], ['プルコギビーフ', 1, 0, 3000]]], ['けんた', [['ディナーロール', 1], ['ミックスナッツ', 1, 1]]], ['さおり', [['サーモン', 1, 0, 3500], ['キッチンペーパー', 1], ['洗濯洗剤', 1, 1]]]]
-      .forEach(([who, it], i) => receive({ h, rid: 'demo' + i, who, v, items: cleanItems(it) }, i ? 'replace' : 'push'));
-    toast('3人分の注文を追加しました');
-  }
+  del: () => { const id = view.id; send(id, { '': null }); drop('l.' + id); go('home', {}, 'replace'); toast('リストを削除しました'); }
 };
+function mine(k, fn) { mut(view.id, l => { const r = mineOf(l), i = r?.items.find(x => key(x) === k); if (i) fn(i, l, r); }); }
 const typed = {}; // かごに入れる前に打った値段は、開き直したら戻す
 function setPrice(v) { mut(view.id, l => { const a = l.buys.filter(x => x.b === shop.edit), s = a[0].split && shares(v, a.map(x => x.rid)); a.forEach(x => { x.yen = v; x.sum = s ? s[x.rid] : v * x.q; x.free = !v && !!shop.price.trim(); }); }); }
 function leave() {
   if (view.name !== 'shop') return '';
   if (shop.open) typed[view.id + shop.open] = shop.price;
-  const l = shop.edit && lists()[view.id], d = l && doneOf(l).find(x => x.b === shop.edit), v = digits(shop.price);
+  const l = shop.edit && read(view.id), d = l && doneOf(l).find(x => x.b === shop.edit), v = digits(shop.price);
   if (!d || d.st !== 'in' || !shop.price.trim() || v === (d.split ? d.sum : d.yen)) return '';
   setPrice(v); return `${label(d)}を${yen(v)}に変更しました`;
 }
 function finish(st) {
-  const l0 = lists()[view.id], t = todoOf(l0).find(x => x.k === shop.open), v = st === 'in' ? digits(shop.price) : 0, b = uid(), free = st === 'in' && !v && !!shop.price.trim(); // 0と打ったら、おごり
-  const base = { b, k: t.k, n: t.n, u: t.u, st }, rows = [];
+  const l0 = read(view.id), t = todoOf(l0).find(x => x.k === shop.open), v = st === 'in' ? digits(shop.price) : 0, b = uid(), free = st === 'in' && !v && !!shop.price.trim(); // 0と打ったら、おごり
+  const base = { b, k: t.k, n: t.n, u: t.u, st, t: Date.now() }, rows = [];
   if (shop.split) {
     if (shop.who.length < 2) return toast('割り勘する人を2人以上選んでください');
     const s = shares(v, shop.who), who = r => r === 'me' ? l0.me : l0.reqs.find(x => x.rid === r).who;
@@ -612,26 +649,21 @@ function finish(st) {
     ps.forEach(p => rows.push({ ...base, rid: p.rid, who: p.who, q: shop.n[p.rid], yen: v, sum: v * shop.n[p.rid], free, ...(alt ? { alt } : {}) }));
     if (st === 'in' && shop.rest === 'out') { const b2 = uid(); t.people.forEach(p => { const n = p.q - shop.n[p.rid]; if (n) rows.push({ ...base, b: b2, st: 'out', rid: p.rid, who: p.who, q: n, yen: 0, sum: 0 }); }); }
   }
-  delete typed[view.id + t.k]; mut(view.id, l => { l.buys.push(...rows); }); const left = todoOf(lists()[view.id]).find(x => x.k === t.k);
+  delete typed[view.id + t.k]; mut(view.id, l => { rows.forEach(x => l.buys.push({ x: 'b' + uid() + uid(), alt: '', split: 0, ...x })); }); const left = todoOf(read(view.id)).find(x => x.k === t.k);
   shop = closed(); draw(); if (left) toast(`残りの${left.people.reduce((a, p) => a + p.q, 0)}個はまだ買っていません`);
 }
 let last = { t: -1e9, x: 0, y: 0 }; // 同じ場所を続けて2回押しても、1回分だけ受け付ける
 const again = e => { const o = last; last = { t: e.timeStamp, x: e.clientX, y: e.clientY }; return e.timeStamp - o.t < 500 && Math.hypot(e.clientX - o.x, e.clientY - o.y) < 30; };
 app.addEventListener('click', e => {
-  const s = e.target.closest('#send');
-  if (s) {
-    if (view.name === 'share') return;
-    if (!readyReply('line')) return e.preventDefault();
-    s.href = line(replyText(view.m)); setTimeout(() => { draw(); $('mine').scrollIntoView({ block: 'nearest' }); }, 400); return;
-  }
   const b = e.target.closest('[data-a]'); if (!b) return;
   if (again(e) && !b.closest('.step')) return;
+  if (later) { later = false; if (!settleOpen()) { draw(); return toast('ほかの人が変更したため、画面を新しくしました'); } }
   act[b.dataset.a](b);
 });
 app.addEventListener('input', e => {
   const v = e.target.value;
-  ({ item: () => { form.item = v; sync(); }, nick: () => { form.nick = v; sync(); }, max: () => { form.t.max = 1; form.max = v; }, who: () => { view.m.who = v; if (view.local) sync(); }, price: () => { shop.price = v; over(); }, alt: () => { shop.alt = v; over(); }, at: () => { make.at = v; dueText(); } })[e.target.id]?.();
-  if (view.name === 'ask' && !view.local) saveMine();
+  ({ item: () => { form.item = v; sync(); }, nick: () => { form.nick = v; sync(); }, max: () => { form.t.max = 1; form.max = v; }, who: () => { view.who = v; view.apart = false; if (view.hand) sync(); }, price: () => { shop.price = v; over(); }, alt: () => { shop.alt = v; over(); }, at: () => { make.at = v; dueText(); } })[e.target.id]?.();
+  saveForm();
   sendBar();
 });
 // 確定キーではキーボードを閉じるだけ。追加や購入は必ずボタンで
@@ -641,13 +673,22 @@ let fresh = null;
 app.addEventListener('focusin', e => { if (['price', 'max'].includes(e.target.id)) { fresh = e.target; e.target.select(); } });
 app.addEventListener('click', e => { if (e.target === fresh) { fresh.setSelectionRange(0, 99); fresh = null; } });
 addEventListener('popstate', e => {
-  if (!e.state?.name) return; const empty = cur?.panel && !shop.open && !shop.edit; cur = e.state;
+  if (!e.state?.name) return route(); const empty = cur?.panel && !shop.open && !shop.edit; cur = e.state;
   empty && !e.state.panel ? history.back() : restore(e.state); // 品を閉じた後の空の1段は飛ばす
 });
 addEventListener('hashchange', () => { if (!history.state?.name) route(); });
-addEventListener('storage', () => { if (['shop', 'settle'].includes(view.name) && !shop.open && !shop.edit) draw(); });
+addEventListener('storage', () => { if (view.name === 'home') recent(); });
+// 自分の名前を直したら、リストの名前も変える
+app.addEventListener('change', e => {
+  if (e.target.id !== 'who' || view.hand) return; const l = read(view.id), r = l && mineOf(l), who = view.who.trim(); if (!r) return;
+  if (!who || who === r.who) { e.target.value = view.who = r.who; return; }
+  mut(view.id, l => { const x = mineOf(l); x.who = unique(l, who, x.rid); }); set('name', who); e.target.value = view.who = mineOf(read(view.id)).who; toast(`名前を「${view.who}」に変更しました`);
+});
+app.addEventListener('focusin', e => { if (e.target.id === 'url') e.target.select(); });
+// 入力が終わったら、待たせていた更新を映す。ボタンを押している途中では動かさない
+app.addEventListener('focusout', () => setTimeout(() => { if (later && !typing()) refresh(); }, 700));
+new Set(W.map(j => j.id)).forEach(pump);
 route();
-}
-</script>
+}</script>
 </body>
 </html>
