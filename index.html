@@ -131,6 +131,7 @@ ul{margin:4px 0 0;padding-left:1.3em;line-height:1.7}
 <details><summary>お金の受け取りもできますか？</summary><p>支払いの機能はありません。1人ずつの金額をLINEで送れるので、現金や送金アプリで受け取ってください。</p></details>
 <details><summary>店で電波が悪くても使えますか？</summary><p>リストを開いた画面のままなら使えます。変更はスマホに残り、電波が戻ると自動で送られます。</p></details>
 <details><summary>書いた内容はどこに保存されますか？</summary><p>GoogleのFirebaseに保存します。リストを作った人は、いつでも削除できます。</p></details>
+<details><summary>アクセスの記録はとっていますか？</summary><p>訪問数や端末の種類、どのサイトから来たかを、CloudflareのWeb Analyticsで数えています。Cookieは使いません。リストの中身やリストのURLは送っていません。</p></details>
 </section>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript>JavaScriptを有効にしてください。</noscript>
@@ -724,5 +725,7 @@ app.addEventListener('focusout', () => setTimeout(() => { if (later && !typing()
 new Set(W.map(j => j.id)).forEach(pump);
 route();
 }</script>
+<!-- アクセス数の計測（Cloudflare Web Analytics）。spa:false=ページを開いた回数だけを数える -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token":"b0e0fc8a5e7e4713914492f122943940","spa":false}'></script>
 </body>
 </html>
