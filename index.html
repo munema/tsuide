@@ -75,9 +75,8 @@ h2{font-size:15px;font-weight:900}
 .next{display:grid;gap:12px;margin:6px -24px 0;padding:24px;border-top:1.5px solid var(--line)}
 .big{display:flex;align-items:center;gap:14px;width:100%;min-height:72px;padding:10px 18px;border:2px solid var(--ink);border-radius:18px;background:var(--y);color:var(--ink);text-align:left;box-shadow:0 4px 0 var(--ink)}.big b{flex:1;font-size:clamp(17px,5vw,20px);font-weight:900;line-height:1.3}.big svg{flex:none}.big:active{transform:translateY(3px);box-shadow:0 1px 0 var(--ink)}
 .big.w{background:#fff}
-#about{max-width:480px;margin:0 auto;background:var(--soft);padding:34px 24px 44px;line-height:1.7}#about h2{font-size:20px;margin:34px 0 10px}#about h2:first-child{margin-top:0}
-#about ol,#about ul{margin:0;padding-left:1.4em}#about li{margin:7px 0}#about li::marker{font-weight:900}
-#about details{border-bottom:1.5px solid var(--line)}#about summary{padding:13px 0;font-weight:700;cursor:pointer}#about details p{padding:0 0 15px}
+#about{max-width:480px;min-height:72px;margin:0 auto;padding:6px 24px 20px;background:#fff;display:flex;justify-content:center;gap:12px 32px;flex-wrap:wrap}#about a{display:flex;align-items:center;min-height:44px;font-size:15px;font-weight:700;color:var(--ink);text-underline-offset:4px}
+#app:has(+#about:not([hidden])){min-height:calc(100% - 72px)}
 #net{position:sticky;top:0;z-index:8;max-width:480px;margin:0 auto;background:var(--ink);color:#fff;font-size:14px;font-weight:700;line-height:1.5;padding:8px 24px}#net:empty{display:none}
 .pay{padding:16px 0;border-bottom:1.5px solid var(--line);display:flex;flex-direction:column;gap:6px}
 .pay .yen{font-size:27px;font-weight:900;line-height:1.2}
@@ -107,32 +106,7 @@ ul{margin:4px 0 0;padding-left:1.3em;line-height:1.7}
 <body>
 <div id="net" role="status"></div>
 <div id="app"><header><div class="brand">ついでに</div><h1>買い出しの注文をまとめるリスト</h1><p>URLを送ると、友だちも注文を書き込めます</p></header></div>
-<section id="about">
-<h2>使い方</h2>
-<ol>
-<li>リストを作って、URLを友だちや家族に送る</li>
-<li>友だちがURLを開いて、ほしいものを書く</li>
-<li>店で買ったものに金額を入れる</li>
-<li>1人ずつの金額が出るので、立て替えた分を精算する</li>
-</ol>
-<h2>こんなときに</h2>
-<ul>
-<li>コストコや業務スーパーのまとめ買いで、友だちの分も頼まれた</li>
-<li>遠くの店やイベントの物販で、代わりに買うものが多い</li>
-<li>職場の買い出しで、誰が何を頼んだかわからなくなる</li>
-<li>バーベキューや鍋の材料を買って、あとで割り勘にしたい</li>
-</ul>
-<h2>よくある質問</h2>
-<details><summary>無料で使えますか？</summary><p>無料です。会員登録も、アプリのインストールもいりません。</p></details>
-<details><summary>友だちも登録が必要ですか？</summary><p>いりません。URLを開いて名前を書けば、すぐ注文できます。</p></details>
-<details><summary>リストは誰でも見られますか？</summary><p>見られるのは、リストのURLを知っている人だけです。URLを知っている人は書き込みもできるので、送る相手に気をつけてください。</p></details>
-<details><summary>割り勘もできますか？</summary><p>できます。商品ごとに割り勘する人を選ぶと、1円単位の端数まで割り振ります。</p></details>
-<details><summary>売り切れや、高かったときはどうなりますか？</summary><p>注文するときに「似たものでOK」と上限金額を選べます。買わなかった商品は、友だちの画面にもそう表示されます。</p></details>
-<details><summary>お金の受け取りもできますか？</summary><p>支払いの機能はありません。1人ずつの金額をLINEで送れるので、現金や送金アプリで受け取ってください。</p></details>
-<details><summary>店で電波が悪くても使えますか？</summary><p>リストを開いた画面のままなら使えます。変更はスマホに残り、電波が戻ると自動で送られます。</p></details>
-<details><summary>書いた内容はどこに保存されますか？</summary><p>GoogleのFirebaseに保存します。リストを作った人は、いつでも削除できます。</p></details>
-<details><summary>アクセスの記録はとっていますか？</summary><p>訪問数や端末の種類、どのサイトから来たかを、CloudflareのWeb Analyticsで数えています。Cookieは使いません。リストの中身やリストのURLは送っていません。</p></details>
-</section>
+<nav id="about" aria-label="案内"><a href="/guide/">使い方</a><a href="/guide/#faq">よくある質問</a></nav>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript>JavaScriptを有効にしてください。</noscript>
 <script>
