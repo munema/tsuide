@@ -189,14 +189,14 @@ const parse = (id, d) => {
   const reqs = byT(d.reqs).map(([rid, r]) => ({ rid, who: rid === 'me' ? me : str(r.who, 24) || '名前なし', t: r.t, items: byT(r.items).map(([, i]) => ({ n: str(i.n, NAME), u: web(i.u), q: int(i.q, 1, 99), out: i.out ? 1 : 0, max: int(i.max, 0, 9999999), del: !!i.del, t: i.t })).filter(i => i.n || i.u) }));
   const name = rid => rid === 'me' ? me : reqs.find(r => r.rid === rid)?.who || '名前なし';
   const buys = byT(d.buys).map(([x, b]) => { const n = str(b.n, NAME), u = web(b.u); return { x, b: str(b.b, 20), rid: str(b.rid, 20), who: name(b.rid), n, u, k: key({ n, u }), st: WHY[b.st] ? b.st : 'in', q: int(b.q, 0, 99), yen: int(b.yen, 0, 9999999), sum: int(b.sum, 0, 999999999), free: !!b.free, alt: str(b.alt, NAME), split: int(b.split, 0, 99), t: b.t }; });
-  return { id, place, me, due: int(d.due, 0, 1e14), made: int(d.made, 0, 1e14), reqs, buys, paid: Object.fromEntries(Object.entries(d.paid || {}).map(([k, v]) => [k, int(v, 0, 1e12)])) };
+  return { id, place, me, due: int(d.due, 0, 1e14), made: int(d.made, 0, 1e14), reqs, buys, n: int(d.paid?._n, 0, 99), solo: Object.keys(d.paid || {}).filter(k => k.startsWith('_x')).map(k => k.slice(2)), paid: Object.fromEntries(Object.entries(d.paid || {}).filter(([k]) => !/^_[nx]/.test(k)).map(([k, v]) => [k, int(v, 0, 1e12)])) };
 };
 const some = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v));
 const flat = l => { // 保存先の1項目ずつに分ける
   const o = { place: l.place, me: l.me, due: l.due, made: l.made }, add = (p, x) => { for (const k in x) o[p + '/' + k] = x[k]; };
   l.reqs.forEach(r => { add('reqs/' + r.rid, { who: r.who, t: r.t }); r.items.forEach(i => add(`reqs/${r.rid}/items/i${hash(key(i))}`, { ...some({ n: i.n, u: i.u, out: i.out, max: i.max, del: i.del ? 1 : 0 }), q: i.q, t: i.t })); });
   l.buys.forEach(x => add('buys/' + x.x, { b: x.b, rid: x.rid, st: x.st, q: x.q, t: x.t, ...some({ n: x.n, u: x.u, yen: x.yen, sum: x.sum, free: x.free ? 1 : 0, alt: x.alt, split: x.split }) }));
-  add('paid', l.paid); return o;
+  add('paid', { ...l.paid, ...(l.n ? { _n: l.n } : {}), ...Object.fromEntries(l.solo.map(b => ['_x' + b, 1])) }); return o;
 };
 const put = (o, path, v) => {
   const k = path.split('/').filter(Boolean); if (!k.length) return v ?? null;
@@ -275,8 +275,8 @@ function arrived(id, a, b) {
   if (view.name === 'load') { setRec(id, { d: docs[id], own: false, at: Date.now() }); return go('ask', { id }, 'replace'); }
   if (a && view.name === 'shop') {
     const x = orders(a), y = orders(b), t = [];
-    y.forEach((o, k) => { const p = x.get(k); if (!p) { glow.add(k); t.push(`${san(o.who)}：${o.n} ${o.q}個を追加`); } else if (p.q !== o.q) { glow.add(k); t.push(`${san(o.who)}：${o.n} ${p.q}個 → ${o.q}個`); } });
-    x.forEach((o, k) => { if (!y.has(k)) t.push(`${san(o.who)}：${o.n}を取り消し`); });
+    y.forEach((o, k) => { const p = x.get(k); if (!p) { glow.add(k); t.push(`${o.n} ${o.q}個が追加されました`); } else if (p.q !== o.q) { glow.add(k); t.push(`${o.n}が${p.q}個から${o.q}個に変わりました`); } });
+    x.forEach((o, k) => { if (!y.has(k)) t.push(`${o.n}が取り消されました`); });
     if (t.length) toast(t.slice(0, 2).join('\n') + (t.length > 2 ? `\nほか${t.length - 2}件` : ''));
   }
   refresh();
@@ -295,7 +295,7 @@ function settleOpen() { // 開いている品が、ほかの人の操作で変�
   const l = read(view.id); if (!l || view.name !== 'shop') return true;
   if (shop.open) {
     const t = todoOf(l).find(x => x.k === shop.open); if (!t) { shop = closed(); return false; }
-    t.people.forEach(p => { if (!(p.rid in shop.n)) { shop.n[p.rid] = p.q; shop.who.push(p.rid); } else shop.n[p.rid] = Math.min(p.q, shop.n[p.rid]); });
+    t.people.forEach(p => { if (!(p.rid in shop.n)) shop.n[p.rid] = p.q; else shop.n[p.rid] = Math.min(p.q, shop.n[p.rid]); });
   }
   if (shop.edit && !l.buys.some(x => x.b === shop.edit)) { shop = closed(); return false; }
   return true;
@@ -320,23 +320,31 @@ const doneOf = l => {
 };
 // 買った後に、本人が取り消した・減らした品
 const cancelled = (l, x) => x.q > 0 && !l.reqs.find(r => r.rid === x.rid)?.items.some(i => key(i) === x.k);
-const changed = (l, d) => d.st !== 'in' ? [] : d.rows.filter(x => x.q).flatMap(x => { if (cancelled(l, x)) return `${san(x.who)}がキャンセル`; const i = l.reqs.find(r => r.rid === x.rid).items.find(y => key(y) === x.k), had = taken(l, x.rid, x.k, 'in'); return had > i.q ? `${san(x.who)}が${i.q}個に変更` : []; });
+const changed = (l, d) => d.st !== 'in' ? [] : d.rows.filter(x => x.q).flatMap(x => { if (cancelled(l, x)) return 'キャンセルされました'; const i = l.reqs.find(r => r.rid === x.rid).items.find(y => key(y) === x.k), had = taken(l, x.rid, x.k, 'in'); return had > i.q ? `注文が${i.q}個に変わりました` : []; });
 const totalOf = l => l.buys.reduce((a, x) => a + x.sum, 0);
 const thing = x => label(x) + (x.alt ? `（代わりに${x.alt}）` : '') + (x.split ? `（${x.split}人で割り勘）` : x.q > 1 ? ' ×' + x.q : '') + ' ' + (x.st !== 'in' ? WHY[x.st] : x.sum || x.free ? yen(x.sum) : '金額未入力');
-const peopleOf = l => {
-  const p = new Map();
-  l.buys.forEach(x => {
-    if (!p.has(x.rid)) p.set(x.rid, { rid: x.rid, who: x.who, mine: x.rid === 'me', sum: 0, lack: 0, things: [] });
-    const y = p.get(x.rid); y.sum += x.sum; if (x.st === 'in' && !x.sum && !x.free) y.lack++; y.things.push(thing(x));
+// 精算：ふつうは全員で割り勘。外した商品（solo）だけ、頼んだ人が払う
+const begun = l => l.n > 0 || Object.keys(l.paid).length > 0; // 精算を始めたか
+const soloOf = l => !l.n && begun(l) ? l.buys.map(x => x.b) : l.solo; // 割り勘の前からある精算は、1人ずつの金額のまま
+const sumup = l => {
+  const got = doneOf(l).filter(d => d.st === 'in'), solo = soloOf(l), even = got.filter(d => !solo.includes(d.b)), total = even.reduce((a, d) => a + d.sum, 0);
+  const crew = l.reqs.filter(r => r.rid !== 'me' && (live(r.items).length || r.rid in l.paid || l.buys.some(x => x.rid === r.rid && x.q))), n = Math.max(2, l.n, crew.length + 1);
+  return { got, solo, even, total, crew, n, each: Math.floor(total / n), lack: got.filter(d => !d.sum && !d.free) };
+};
+const peopleOf = l => { // 買う人のほかに払う人。注文していない人も、人数の分だけ並べる
+  const m = sumup(l), ps = m.crew.map(r => ({ rid: r.rid, who: r.who })), wait = m.even.filter(d => m.lack.includes(d)).length; let k = 1;
+  const slot = Array.from({ length: 98 }, (_, i) => '_g' + (i + 1)), paid = slot.filter(r => r in l.paid), need = new Set([...paid, ...slot].slice(0, m.n - 1 - ps.length)); // 受け取り済みの人から残す
+  slot.filter(r => need.has(r)).forEach(rid => { while (ps.some(p => p.who === '友だち' + k)) k++; ps.push({ rid, who: '友だち' + k }); });
+  return ps.map(p => {
+    const solo = m.got.filter(d => m.solo.includes(d.b)).flatMap(d => d.rows).filter(x => x.rid === p.rid && (x.q || x.split)), sum = m.each + solo.reduce((a, x) => a + x.sum, 0), lack = wait + solo.filter(x => !x.sum && !x.free).length, got = l.paid[p.rid];
+    return { ...p, solo, sum, lack, got, due: sum - (got || 0), open: got === undefined ? sum > 0 || lack > 0 : sum !== got };
   });
-  Object.keys(l.paid).forEach(r => { if (!p.has(r)) p.set(r, { rid: r, who: r === 'me' ? l.me : l.reqs.find(x => x.rid === r)?.who || '名前なし', mine: r === 'me', sum: 0, lack: 0, things: ['買ったものなし'] }); });
-  return [...p.values()].map(y => { const got = l.paid[y.rid]; return { ...y, got, due: y.sum - (got || 0), open: got === undefined ? y.sum > 0 || y.lack > 0 : y.sum !== got }; });
 };
 const shares = (total, rids) => { const base = Math.floor(total / rids.length), order = [...rids].sort((a, b) => (b === 'me') - (a === 'me')), extra = total - base * rids.length; return Object.fromEntries(order.map((r, i) => [r, base + (i < extra ? 1 : 0)])); };
 
 /* ---------- 画面の状態と「戻る」 ---------- */
 let view = { name: 'home' };
-const blank = () => ({ item: '', nick: '', q: 1, out: 0, max: '', cap: false, t: {} }), closed = () => ({ open: '', edit: '', n: {}, price: '', alt: '', split: false, who: [], rest: 'keep' });
+const blank = () => ({ item: '', nick: '', q: 1, out: 0, max: '', cap: false, t: {} }), closed = () => ({ open: '', edit: '', n: {}, price: '', alt: '', rest: 'keep' });
 let form = blank(), shop = closed(), make = { due: 1, at: '' };
 let cur = null; // いまの履歴
 const mark = (how, st, url) => { try { history[how + 'State'](st, '', url); } catch {} cur = st; };
@@ -376,8 +384,8 @@ const basket = `<svg aria-hidden="true" viewBox="0 0 342 172" style="display:blo
 
 function recentHtml() {
   const ls = lists();
-  const state = l => { const t = todoOf(l).length, p = peopleOf(l).filter(x => !x.mine && x.open), n = l.reqs.reduce((a, r) => a + live(r.items).length, 0); return t ? `残り${t}品` : p.length ? [[p.filter(x => x.due > 0 || x.lack), 'から受け取る'], [p.filter(x => x.due < 0), 'に返す']].filter(([a]) => a.length).map(([a, w]) => `${a.length}人${w} ${yen(Math.abs(a.reduce((y, x) => y + x.due, 0)))}`).join('・') : l.buys.length ? '精算済み' : n ? '' : '注文なし'; };
-  const sub = ({ own, l }) => { if (own) return [state(l), dueLabel(l.due)]; const p = peopleOf(l).find(x => x.rid === meOf(l.id)), r = mineOf(l), n = r ? live(r.items).length : 0; return [l.me === ANON ? '' : `${san(l.me)}が買う`, p && (p.sum || p.lack) ? '支払い ' + yen(p.sum) + (p.got === p.sum ? '（済み）' : '') : n ? `注文${n}品` : '注文なし']; };
+  const state = l => { const t = todoOf(l).length, p = begun(l) ? peopleOf(l).filter(x => x.open) : [], n = l.reqs.reduce((a, r) => a + live(r.items).length, 0); return t ? `残り${t}品` : p.length ? [[p.filter(x => x.due > 0 || x.lack), 'から受け取る'], [p.filter(x => x.due < 0), 'に返す']].filter(([a]) => a.length).map(([a, w]) => `${a.length}人${w} ${yen(Math.abs(a.reduce((y, x) => y + x.due, 0)))}`).join('・') : begun(l) ? '精算済み' : l.buys.length ? `合計 ${yen(totalOf(l))}` : n ? '' : '注文なし'; };
+  const sub = ({ own, l }) => { if (own) return [state(l), dueLabel(l.due)]; const p = begun(l) && peopleOf(l).find(x => x.rid === meOf(l.id)), r = mineOf(l), n = r ? live(r.items).length : 0; return [l.me === ANON ? '' : `${san(l.me)}が買う`, p && (p.sum || p.lack) ? '支払い ' + yen(p.sum) + (p.got === p.sum ? '（済み）' : '') : n ? `注文${n}品` : '注文なし']; };
   return ls.length ? `<h2>最近のリスト<span class="note" style="font-weight:500">（自分だけに表示）</span></h2>${ls.map(x => `<button class="item go" data-a="open" data-id="${esc(x.l.id)}"><div><b>${esc(x.l.place)}</b><small>${esc(sub(x).filter(Boolean).join('・'))}</small></div>${arrow}</button>`).join('')}<h2 style="margin-top:22px;font-size:18px">新規作成</h2>` : '';
 }
 const recent = () => { if ($('recent')) $('recent').innerHTML = recentHtml(); };
@@ -402,11 +410,10 @@ const V = {
   },
   ask() {
     const l = read(view.id); if (!l) return V.none();
-    const hand = view.hand, late = !hand && l.due && l.due < Date.now(), names = hand ? [l.me, ...l.reqs.filter(r => r.rid !== 'me').map(r => r.who)] : [], tw = view.twin;
+    const hand = view.hand, late = !hand && l.due && l.due < Date.now(), tw = view.twin;
     return `<header>${hand ? `<button class="back" data-a="shop">${backI}リストへ</button>` : ''}<h1>${hand ? '注文を追加' : esc(l.place) + 'で<br>買ってきてほしいもの'}</h1>${hand ? '' : `<p style="margin-top:6px;font-size:15px;font-weight:700">${l.me === ANON ? '' : esc(san(l.me)) + 'が買いに行きます<br>'}${esc(dueLabel(l.due))}</p>`}</header>
     <main style="gap:14px">${late ? `<p class="warn">締切を過ぎています。注文や変更は、${esc(san(l.me))}に直接確認してください。</p>` : ''}
     ${tw ? `<div class="news" id="twin" style="padding-bottom:14px"><b>${tw === 'me' ? `${esc(san(l.me))}は買いに行く人の名前です` : `「${esc(view.nm.trim())}」の注文がすでにあります`}</b><div class="two2" style="margin-top:10px"><button class="sub" data-a="twinYes">${tw === 'me' ? '自分が買いに行く' : '自分の注文'}</button><button class="sub" data-a="twinNo">同じ名前の別の人</button></div></div>` : ''}<div id="mine">${mineHtml()}</div><section class="soft" id="add"><h2>商品を追加</h2>
-    ${hand ? `<div class="f"><div class="l" id="wl">誰の分</div><div role="group" aria-labelledby="wl" class="chips">${names.map((n, i) => `<button type="button" class="chip" data-a="pick" data-n="${esc(n)}" aria-pressed="${!view.other && view.who === n}">${i ? esc(n) : '自分'}</button>`).join('')}<button type="button" class="chip" data-a="pickOther" aria-pressed="${!!view.other}">ほかの人</button></div></div>${view.other ? `<div class="row"><label for="who" style="flex:none">名前</label><input id="who" maxlength="20" autocomplete="off" value="${esc(view.who)}" placeholder="例：田中" style="flex:1"></div>` : ''}` : ''}
     <div class="f"><label for="item">商品</label><input id="item" maxlength="1500" placeholder="商品名またはURL" autocomplete="off" enterkeyhint="done" value="${esc(form.item)}"></div>
     <p class="note" id="dup" role="status"></p><div class="f" id="nickBox" ${needNick() ? '' : 'hidden'}><label for="nick">商品名</label><input id="nick" maxlength="${NAME}" placeholder="例：洗剤 詰め替え" autocomplete="off" enterkeyhint="done" value="${esc(form.nick)}"><p class="note">店で探せるように商品名も入れてください。</p></div>
     <div class="row"><div class="l">個数</div>${stepper('q', '', form.q, '個数')}</div>
@@ -417,44 +424,47 @@ const V = {
   },
   shop() {
     const l = read(view.id), mine = own(view.id); if (!l) return V.none();
-    const todo = todoOf(l), done = doneOf(l), n = todo.length + done.length, many = new Set([...l.reqs.filter(r => live(r.items).length), ...l.buys].map(x => x.rid)).size > 1, nm = x => x.rid === meOf(l.id) ? '自分' : x.who, gone = l.reqs.flatMap(r => r.items.filter(i => i.del).map(i => ({ r, i })));
+    const todo = todoOf(l), done = doneOf(l), n = todo.length + done.length, gone = l.reqs.flatMap(r => r.items.filter(i => i.del).map(i => ({ r, i })));
     return `<header style="padding-bottom:16px"><button class="back" data-a="${mine ? 'home' : 'self'}">${backI}${mine ? 'ホーム' : '自分の注文へ'}</button><div class="row" style="align-items:baseline"><h1 style="font-size:20px">${esc(l.place)}</h1><div style="font-size:25px;font-weight:900;flex:none">${n ? todo.length ? '残り' + todo.length + '品' : '買い物完了' : ''}</div></div>
     ${n ? `<div aria-hidden="true" style="display:flex;gap:4px;margin-top:8px">${Array.from({ length: n }, (_, i) => `<i style="flex:1;height:10px;border-radius:5px;background:${i < done.length ? '#1b1a17' : '#fff'}"></i>`).join('')}</div>` : ''}</header>
     <main style="padding-top:0;gap:0">
     ${n || gone.length ? '' : `<div style="padding:36px 0 28px;text-align:center"><p style="font-size:19px;font-weight:900">まだ注文がありません</p><p class="note" style="margin-top:6px">URLを送ると、友だちが書き込めます</p><button class="main" data-a="share" style="margin-top:18px">URLを送る</button></div>`}
-    ${todo.map(t => { const op = shop.open === t.k, q = t.people.reduce((a, p) => a + p.q, 0); return `<div class="it${t.people.some(p => glow.has(p.rid + '|' + t.k)) ? ' new' : ''}"${op ? ' id="now"' : ''}><button data-a="toggle" data-k="${esc(t.k)}" aria-expanded="${op}"><span aria-hidden="true" class="sq"></span><span style="flex:1"><span class="nm">${esc(label(t))}</span>${t.people.map(p => [many && `${nm(p)} ${p.q}個`, cond(p)].filter(Boolean).join('　')).filter(Boolean).map(x => `<span class="by">${esc(x)}</span>`).join('')}</span><span class="ct">${q}<small>個</small></span></button>${op ? panel(l, t) : ''}</div>`; }).join('')}
-    ${done.length ? `<h2 style="padding:16px 0 4px">済んだ商品<span class="note" style="font-weight:500">（押すと編集）</span></h2>${done.map(d => { const op = shop.edit === d.b; return `<div class="dn"${op ? ' id="now"' : ''}><button data-a="edit" data-b="${esc(d.b)}" aria-expanded="${op}"><svg aria-hidden="true" viewBox="0 0 32 32" width="32" height="32" style="flex:none"><rect x="1" y="1" width="30" height="30" rx="9" fill="${d.st === 'in' ? '#ffd51e' : '#e4e0d4'}"/><path d="${d.st === 'in' ? 'M9 16.5l5 5 9-11' : 'M10 16h12'}" fill="none" stroke="#1b1a17" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span style="flex:1"><span style="display:block;font-weight:700;line-height:1.35;overflow-wrap:anywhere">${esc(label(d))}${d.alt ? `（代わりに${esc(d.alt)}）` : ''}</span>${many ? `<span class="by">${esc(d.rows.map(x => nm(x) + (d.split ? '' : ` ${x.q}個`)).join('・'))}</span>` : ''}${changed(l, d).map(t => `<span class="by" style="color:#a3280c;font-weight:700">${esc(t)}</span>`).join('')}</span><span style="flex:none;font-weight:700;max-width:44%;text-align:right">${d.st !== 'in' ? WHY[d.st] : !d.sum && !d.free ? '金額未入力' : d.split ? `${yen(d.sum)} ÷ ${d.split}人` : yen(d.yen) + (d.q > 1 ? ' × ' + d.q : '')}</span></button>
+    ${todo.map(t => { const op = shop.open === t.k, q = t.people.reduce((a, p) => a + p.q, 0); return `<div class="it${t.people.some(p => glow.has(p.rid + '|' + t.k)) ? ' new' : ''}"${op ? ' id="now"' : ''}><button data-a="toggle" data-k="${esc(t.k)}" aria-expanded="${op}"><span aria-hidden="true" class="sq"></span><span style="flex:1"><span class="nm">${esc(label(t))}</span>${[...new Set(t.people.map(cond))].filter(Boolean).map(x => `<span class="by">${esc(x)}</span>`).join('')}</span><span class="ct">${q}<small>個</small></span></button>${op ? panel(l, t) : ''}</div>`; }).join('')}
+    ${done.length ? `<h2 style="padding:16px 0 4px">済んだ商品<span class="note" style="font-weight:500">（押すと編集）</span></h2>${done.map(d => { const op = shop.edit === d.b; return `<div class="dn"${op ? ' id="now"' : ''}><button data-a="edit" data-b="${esc(d.b)}" aria-expanded="${op}"><svg aria-hidden="true" viewBox="0 0 32 32" width="32" height="32" style="flex:none"><rect x="1" y="1" width="30" height="30" rx="9" fill="${d.st === 'in' ? '#ffd51e' : '#e4e0d4'}"/><path d="${d.st === 'in' ? 'M9 16.5l5 5 9-11' : 'M10 16h12'}" fill="none" stroke="#1b1a17" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span style="flex:1"><span style="display:block;font-weight:700;line-height:1.35;overflow-wrap:anywhere">${esc(label(d))}${d.alt ? `（代わりに${esc(d.alt)}）` : ''}</span>${changed(l, d).map(t => `<span class="by" style="color:#a3280c;font-weight:700">${esc(t)}</span>`).join('')}</span><span style="flex:none;font-weight:700;max-width:44%;text-align:right">${d.st !== 'in' ? WHY[d.st] : !d.sum && !d.free ? '金額未入力' : d.split ? `${yen(d.sum)} ÷ ${d.split}人` : yen(d.yen) + (d.q > 1 ? ' × ' + d.q : '')}</span></button>
       ${op ? `<div class="pn" style="margin:0 -24px">${d.st === 'in' ? `${priceRow(d.split ? '合計金額（税込）' : '単価（税込）')}<div class="two2"><button class="sub" data-a="unbuy">買うものに戻す</button><button class="main" data-a="save">保存</button></div>` : '<button class="sub" data-a="unbuy">買うものに戻す</button>'}</div>` : ''}</div>`; }).join('')}` : ''}
-    ${gone.length ? `<h2 style="padding:18px 0 0">削除した注文</h2>${gone.map(({ r, i }) => `<div class="item"><div><b style="font-weight:500;text-decoration:line-through">${esc(label(i))}</b><small>${many ? esc(nm(r)) + ' ' : ''}${Math.max(1, i.q - taken(l, r.rid, key(i)))}個</small></div><button class="pill" data-a="unDrop" data-r="${esc(r.rid)}" data-k="${esc(key(i))}">元に戻す</button></div>`).join('')}` : ''}
+    ${gone.length ? `<h2 style="padding:18px 0 0">削除した注文</h2>${gone.map(({ r, i }) => `<div class="item"><div><b style="font-weight:500;text-decoration:line-through">${esc(label(i))}</b><small>${Math.max(1, i.q - taken(l, r.rid, key(i)))}個</small></div><button class="pill" data-a="unDrop" data-r="${esc(r.rid)}" data-k="${esc(key(i))}">元に戻す</button></div>`).join('')}` : ''}
     <div class="next" style="margin-top:0${n || gone.length ? ';border-top:0' : ''}">${big('self', plusI, mine ? '注文を手入力で追加' : '自分の注文を書く')}${n || gone.length ? big('share', sendI, 'URLを送る') : ''}</div>
     ${mine ? `<button class="txt" data-a="${view.sure ? 'del' : 'sure'}" style="margin-top:10px;${view.sure ? 'color:#a3280c' : ''}">${view.sure ? '削除する（全員が見られなくなります）' : 'リストを削除'}</button>` : ''}</main>
     ${n ? `<div class="foot row"><div><div class="note">合計</div><div style="font-size:26px;font-weight:900;line-height:1.2">${yen(totalOf(l))}</div></div><button class="main" data-a="settle" style="width:auto;padding:8px 28px;min-height:54px;font-size:17px">${mine ? '精算する' : '精算を見る'}</button></div>` : ''}`;
   },
   settle() {
-    const l = read(view.id), self = own(view.id), her = esc(san(l?.me || '')); if (!l) return V.none();
-    const all = peopleOf(l), ps = all.filter(p => !p.mine), mine = all.find(p => p.mine), rest = ps.filter(p => p.open), take = rest.filter(p => p.due > 0 || p.lack), give = rest.filter(p => p.due < 0), add = a => Math.abs(a.reduce((x, p) => x + p.due, 0)), todo = todoOf(l), lack = doneOf(l).filter(d => d.st === 'in' && !d.sum && !d.free);
-    const names = a => a.slice(0, 3).map(label).join('、') + (a.length > 3 ? `、ほか${a.length - 3}品` : ''), some = ps.some(p => p.got !== undefined);
-    return `<header><button class="back" data-a="shop">${backI}リストへ</button><p style="font-size:15px;font-weight:700;margin-top:4px">${take.length ? `${self ? 'まだ受け取っていない' : her + 'がまだ受け取っていない'}金額（${take.length}人）` : give.length ? `${self ? '' : her + 'が'}返す金額（${give.length}人）` : some ? '精算済み' : esc(l.place) + 'の精算'}</p><div style="font-size:52px;line-height:1.1;font-weight:900">${yen(add(take.length ? take : give))}</div>${take.length && give.length ? `<p style="font-size:17px;font-weight:900">返す金額 ${yen(add(give))}（${give.length}人）</p>` : ''}<p style="font-size:15px;margin-top:4px">立て替え合計 ${yen(ps.reduce((a, p) => a + p.sum, 0))}${mine && mine.sum ? `　${self ? '自分' : her}の分 ` + yen(mine.sum) : ''}</p></header>
-    <main style="padding-top:6px;gap:0">${todo.length ? `<p class="warn" style="margin-top:12px">まだ買っていない商品：${esc(names(todo))}</p>` : ''}${lack.length ? `<p class="warn" style="margin-top:12px">金額未入力：${esc(names(lack))}</p>` : ''}
-    ${ps.map(p => { const on = p.got !== undefined && !p.due, diff = p.got !== undefined && p.due; return `<div class="pay"><div class="row"><div><div style="font-size:17px;font-weight:700">${esc(p.who)}</div><div class="yen">${yen(p.sum)}</div></div>${p.sum || p.lack || p.got ? `<button class="pill" data-a="paid" data-r="${esc(p.rid)}" aria-pressed="${on}" style="display:flex;align-items:center;gap:8px;padding-left:12px">${box(on)}${diff ? p.due > 0 ? '差額も受け取り済み' : '差額は返金済み' : '受け取り済み'}</button>` : ''}</div>${diff ? `<p class="warn">${yen(p.got)}受け取り済み。${p.due > 0 ? `あと${yen(p.due)}受け取る` : `${yen(-p.due)}返す`}</p>` : ''}<div class="things">${p.things.map(t => `<span>${esc(t)}</span>`).join('')}</div>${self ? `<a class="txt" style="display:flex;align-items:center;margin-bottom:-8px" href="${esc(line(bill(l, [p])))}">${esc(san(p.who))}の分をLINEで送る</a>` : ''}${self && view.ren === p.rid ? `<div class="f" style="margin-top:10px"><label for="nm">名前</label><div class="row" style="gap:8px"><input id="nm" maxlength="20" autocomplete="off" value="${esc(view.nm)}" placeholder="例：田中" style="flex:1"><button class="pill" data-a="renOk" style="min-height:52px;border-radius:12px">決定</button></div></div>` : self && isGuest(p.who) ? `<button class="txt" data-a="ren" data-r="${esc(p.rid)}" style="margin-top:10px">「${esc(p.who)}」に名前をつける</button>` : ''}</div>`; }).join('') || '<p class="note" style="padding:28px 0;text-align:center">買った商品がまだありません</p>'}
-    ${ps.length && self ? '<button class="txt" data-a="copyBill" style="margin-top:12px">精算メッセージをコピー</button>' : ''}</main>
-    ${rest.length && self ? `<div class="foot"><a class="main" href="${esc(line(bill(l, some ? rest : ps)))}">${some ? `未精算の${rest.length}人分をLINEで送る` : '精算をLINEで送る'}</a></div>` : ''}`;
+    const l = read(view.id); if (!l) return V.none();
+    const m = sumup(l), ps = peopleOf(l), todo = todoOf(l), me = meOf(l.id), rem = m.total - m.each * m.n, any = ps.some(p => p.sum || p.lack || p.got);
+    const list = a => a.slice(0, 3).map(label).join('、') + (a.length > 3 ? `、ほか${a.length - 3}品` : ''), nm = (r, w) => r === me ? '自分' : san(r === 'me' ? l.me : w), buyer = nm('me');
+    const price = d => d.sum || d.free ? yen(d.sum) : '金額未入力';
+    return `<header><button class="back" data-a="shop">${backI}リストへ</button><p style="font-size:15px;font-weight:700;margin-top:4px">${m.even.length || !m.got.length ? '1人あたり' : '友だちが払う合計'}</p><div id="each" style="font-size:52px;line-height:1.1;font-weight:900">${yen(m.even.length || !m.got.length ? m.each : ps.reduce((a, p) => a + p.sum, 0))}</div><p style="font-size:15px;margin-top:4px">${m.even.length || !m.got.length ? `合計 ${yen(m.total)} ÷ ${m.n}人${rem ? `（端数${yen(rem)}は${esc(buyer)}が負担）` : ''}` : '割り勘する商品はありません'}</p></header>
+    <main style="padding-top:6px;gap:0">${todo.length ? `<p class="warn" style="margin-top:12px">まだ買っていない商品：${esc(list(todo))}</p>` : ''}${m.lack.length ? `<p class="warn" style="margin-top:12px">金額未入力：${esc(list(m.lack))}</p>` : ''}
+    ${m.got.length ? `${m.even.length ? `<div class="row" style="padding:18px 0;border-bottom:1.5px solid var(--line)"><div><b style="font-size:17px">割り勘する人数</b><p class="note">買う人も入れた人数</p></div>${stepper('head', '', m.n, '人数')}</div>` : ''}
+    <div class="row" style="margin-top:20px"><h2 style="font-size:20px">割り勘する商品</h2><button class="txt" data-a="soloAll">${m.even.length ? 'すべて外す' : 'すべて入れる'}</button></div><p class="note" style="margin:2px 0 6px">押すと割り勘から外せます。<br>外した商品は、頼んだ人が払います。</p>
+    ${m.got.map(d => { const on = m.even.includes(d), who = [...new Map(d.rows.filter(x => x.q || x.split).map(x => [x.rid, nm(x.rid, x.who)])).values()]; return `<button class="item" role="checkbox" data-a="solo" data-b="${esc(d.b)}" aria-checked="${on}" style="width:100%;border-width:0 0 1.5px;background:none;text-align:left">${tick(on)}<div style="flex:1"><b style="${on ? '' : 'font-weight:500'}">${esc(label(d))}${d.alt ? `（代わりに${esc(d.alt)}）` : ''}${d.q > 1 ? ` ×${d.q}` : ''}</b>${on ? '' : `<small>割り勘しない・${esc(who.join('と'))}が払う</small>`}</div><b style="flex:none">${price(d)}</b></button>`; }).join('')}
+    ${any ? `<h2 style="font-size:20px;margin-top:30px">${buyer === '自分' ? '受け取る金額' : esc(buyer) + 'に払う金額'}</h2>${ps.filter(p => p.sum || p.lack || p.got).map(p => { const on = p.got !== undefined && !p.due, diff = p.got !== undefined && p.due; return `<div class="pay"><div class="row"><div><div style="font-size:17px;font-weight:700">${esc(p.rid === me ? '自分' : p.who)}</div><div class="yen">${yen(p.sum)}</div></div><button class="pill" data-a="paid" data-r="${esc(p.rid)}" aria-pressed="${on}" style="display:flex;align-items:center;gap:8px;padding-left:12px">${box(on)}${diff ? p.due > 0 ? '差額も受け取り済み' : '差額は返金済み' : '受け取り済み'}</button></div>${diff ? `<p class="warn">${yen(p.got)}受け取り済み。${p.due > 0 ? `あと${yen(p.due)}受け取る` : `${yen(-p.due)}返す`}</p>` : ''}${p.solo.length ? `<div class="things">${m.each ? `<span>割り勘 ${yen(m.each)}</span>` : ''}${p.solo.map(x => `<span>${esc(thing(x))}</span>`).join('')}</div>` : ''}${view.ren === p.rid ? `<div class="f" style="margin-top:10px"><label for="nm">名前</label><div class="row" style="gap:8px"><input id="nm" maxlength="20" autocomplete="off" value="${esc(view.nm)}" placeholder="例：田中" style="flex:1"><button class="pill" data-a="renOk" style="min-height:52px;border-radius:12px">決定</button></div></div>` : p.solo.length && isGuest(p.who) && p.rid !== me ? `<button class="txt" data-a="ren" data-r="${esc(p.rid)}">「${esc(p.who)}」に名前をつける</button>` : ''}</div>`; }).join('')}
+    <button class="txt" data-a="copyBill" style="margin-top:12px">精算メッセージをコピー</button>` : ''}` : '<p class="note" style="padding:28px 0;text-align:center">買った商品がまだありません</p>'}</main>
+    ${any ? `<div class="foot"><a class="main" data-a="sent" href="${esc(line(bill(l)))}">精算をLINEで送る</a></div>` : ''}`;
   },
   none: () => `<header><h1>${view.gone ? 'リストは削除されました' : 'リストが見つかりません'}</h1></header><main><p>${view.gone ? 'リストを作った人が削除しました。' : 'URLが途中で切れているか、リストが削除されています。届いたURLをもう一度開いてください。'}</p><button class="main" data-a="home">ホームへ</button></main>`
 };
+const tick = on => `<svg aria-hidden="true" viewBox="0 0 32 32" width="32" height="32" style="flex:none"><rect x="1.2" y="1.2" width="29.6" height="29.6" rx="9" fill="${on ? '#ffd51e' : '#fff'}" stroke="#1b1a17" stroke-width="2.2"/>${on ? '<path d="M9 16.5l5 5 9-11" fill="none" stroke="#1b1a17" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>' : ''}</svg>`;
 const priceRow = s => `<div class="row"><label for="price">${s}</label><div style="display:flex;align-items:center;gap:6px;font-size:20px;font-weight:900;flex:none">¥<input id="price" inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="あとでOK" value="${esc(shop.price)}" style="width:124px;text-align:right;font-size:19px"></div></div><p class="warn" id="over"></p>`;
 function panel(l, t) {
-  const short = t.people.reduce((a, p) => a + p.q - shop.n[p.rid], 0), many = t.people.length > 1 || t.people[0].q > 1, sum = t.people.reduce((a, p) => a + shop.n[p.rid], 0);
-  const everyone = [['me', l.me], ...l.reqs.filter(r => r.rid !== 'me').map(r => [r.rid, r.who])];
+  const short = t.people.reduce((a, p) => a + p.q - shop.n[p.rid], 0), all = t.people.reduce((a, p) => a + p.q, 0), sum = t.people.reduce((a, p) => a + shop.n[p.rid], 0);
   return `<div class="pn">${t.u ? `<a href="${esc(t.u)}" target="_blank" rel="noopener noreferrer" style="color:inherit;font-weight:700;overflow-wrap:anywhere">商品ページを見る</a>` : ''}
-  ${shop.split ? `<div class="f"><div class="l" id="pl">割り勘する人</div><div role="group" aria-labelledby="pl" class="chips">${everyone.map(([r, w]) => `<button class="chip" data-a="sw" data-r="${esc(r)}" aria-pressed="${shop.who.includes(r)}">${r === meOf(l.id) ? '自分' : esc(w)}</button>`).join('')}</div></div>`
-    : many ? `<div class="f"><div class="l">個数</div>${t.people.map(p => `<div class="row"><span style="font-weight:700">${p.rid === meOf(l.id) ? '自分' : esc(p.who)}<span class="note">（注文${p.q}個）</span></span>${stepper('cnt', p.rid, shop.n[p.rid], p.who)}</div>`).join('')}</div>` : ''}
-  ${short && sum && !shop.split ? `<div class="f"><div class="l" id="rl">残り${short}個</div><div class="seg" role="group" aria-labelledby="rl"><button data-a="rest" data-v="keep" aria-pressed="${shop.rest === 'keep'}">あとで買う</button><button data-a="rest" data-v="out" aria-pressed="${shop.rest === 'out'}">売り切れ</button></div></div>` : ''}
-  ${t.people.some(p => p.out) && !shop.split ? `<div class="f"><label for="alt">代わりに買った商品</label><input id="alt" maxlength="${NAME}" autocomplete="off" enterkeyhint="done" placeholder="代わりのものを買った場合のみ" value="${esc(shop.alt)}"></div>` : ''}
-  ${priceRow(shop.split ? '合計金額（税込）' : '単価（税込）')}
+  ${all > 1 ? `<div class="row"><div class="l">個数<span class="note" style="font-weight:500">（注文${all}個）</span></div>${stepper('cnt', '', sum, '個数')}</div>` : ''}
+  ${short && sum ? `<div class="f"><div class="l" id="rl">残り${short}個</div><div class="seg" role="group" aria-labelledby="rl"><button data-a="rest" data-v="keep" aria-pressed="${shop.rest === 'keep'}">あとで買う</button><button data-a="rest" data-v="out" aria-pressed="${shop.rest === 'out'}">売り切れ</button></div></div>` : ''}
+  ${t.people.some(p => p.out) ? `<div class="f"><label for="alt">代わりに買った商品</label><input id="alt" maxlength="${NAME}" autocomplete="off" enterkeyhint="done" placeholder="代わりのものを買った場合のみ" value="${esc(shop.alt)}"></div>` : ''}
+  ${priceRow('単価（税込）')}
   <button class="main" data-a="buy" style="min-height:54px;font-size:17px">買った</button>
-  ${shop.split ? '' : `<div class="two2"><button class="sub" data-a="sold">${short && sum ? `選んだ${sum}個は<br>` : ''}売り切れ</button><button class="sub" data-a="high">${short && sum ? `選んだ${sum}個は<br>` : ''}高いので買わない</button></div>`}
-  <div class="row"><button class="txt" data-a="split">${shop.split ? '割り勘をやめる' : '割り勘にする'}</button><button class="txt" data-a="drop">注文を削除</button></div></div>`;
+  <div class="two2"><button class="sub" data-a="sold">${short && sum ? `選んだ${sum}個は<br>` : ''}売り切れ</button><button class="sub" data-a="high">${short && sum ? `選んだ${sum}個は<br>` : ''}高いので買わない</button></div>
+  <div class="row"><button class="txt" data-a="drop">注文を削除</button></div></div>`;
 }
 // 友だちの画面の一覧。同じ品は、だれの注文でも1行にまとめる
 function wants(l) {
@@ -472,18 +482,18 @@ const nameHtml = () => view.naming ? `<div class="f"><label for="nm">名前（�
   : `<button class="txt" data-a="nameOn" style="display:block;margin:0 auto">${view.who && !isGuest(view.who) ? `名前：${esc(view.who)}（変更）` : '名前を入れる（任意）'}</button>`;
 function mineHtml() {
   const l = read(view.id); if (!l) return '';
-  const me = meOf(l.id), hand = view.hand, p = !hand && peopleOf(l).find(x => x.rid === me), extra = l.buys.filter(x => x.rid === me && !x.q), list = wants(l), more = todoOf(l).length;
+  const me = meOf(l.id), hand = view.hand, done = doneOf(l), m = sumup(l), p = begun(l) && !hand && peopleOf(l).find(x => x.rid === me), pay = p ? p.sum : m.each, list = wants(l);
   const row = o => {
-    const my = !hand && o.my, b = l.buys.filter(x => x.k === o.k && x.q && (my ? x.rid === me : true)), part = o.left > 0 || b.length > 1, name = esc(label(o.i));
+    const b = done.filter(d => d.k === o.k && d.q), part = o.left > 0 || b.length > 1, name = esc(label(o.i));
     const at = `class="item" data-row="${esc(o.k)}" style="flex-wrap:wrap"`, gone = (t, a) => `<div ${at}><div style="flex:1 1 108px"><b style="font-weight:500;text-decoration:line-through">${name}</b><small>${t}</small></div><button class="pill" ${a} data-k="${esc(o.k)}">元に戻す</button></div>`;
     if (!o.q) return o.cut ? gone('注文が削除されました', `data-a="unDrop" data-r="${esc(me)}"`) : gone('取り消しました', 'data-a="unRm"');
-    const say = (x, q) => (x.st === 'in' ? '購入済み' : x.st === 'out' ? '売り切れ' : '高いので見送り') + (part ? ` ${q}個` : '');
-    const s = my ? b.map(x => say(x, x.q) + (x.st === 'in' ? `　${x.sum || x.free ? yen(x.sum) : '金額はまだ'}${x.split ? `（${x.split}人で割り勘）` : ''}` : '') + (x.alt ? `　代わりに${x.alt}` : ''))
-      : ['in', 'out', 'high'].map(st => [st, b.filter(x => x.st === st).reduce((a, x) => a + x.q, 0)]).filter(x => x[1]).map(([st, q], _, a) => say({ st }, q) + (!part && a.length > 1 ? ` ${q}個` : ''));
-    const sub = my ? [`自分 ${my.q}個`, o.left > 0 && cond(my)].filter(Boolean).join('・') : hand && o.by.some(x => x.rid !== me) ? o.by.map(x => `${x.rid === me ? '自分' : x.who} ${x.i.q}個`).join('・') : '';
+    const s = b.map(d => (d.st === 'in' ? '購入済み' : d.st === 'out' ? '売り切れ' : '高いので見送り') + (part ? ` ${d.q}個` : '') + (d.st === 'in' ? `　${d.sum || d.free ? yen(d.sum) : '金額はまだ'}${begun(l) && m.solo.includes(d.b) ? '（割り勘しない）' : ''}` : '') + (d.alt ? `　代わりに${d.alt}` : ''));
+    const sub = o.my && o.left > 0 ? cond(o.my) : '';
     return `<div ${at}><div style="flex:1 1 108px"><b>${name}</b>${s.map(t => `<small style="color:var(--ink);font-weight:700">${esc(t)}</small>`).join('')}${sub ? `<small>${esc(sub)}</small>` : ''}</div>${o.left > 0 ? `<span class="ctl">${stepper('all', o.k, o.q, label(o.i))}</span>` : `<b style="flex:none">${o.q}個</b>`}</div>`;
   };
-  return `${p && (p.sum || p.lack || p.got) ? `<div class="news" style="margin:0 0 18px;padding-bottom:12px"><div class="row"><b>支払い${more ? '（買い物中）' : ''}</b><b style="font-size:26px;line-height:1.2">${yen(p.sum)}</b></div>${p.lack ? `<p class="note">金額がまだの商品が${p.lack}品あります</p>` : ''}${extra.length ? `<p class="note">${esc(extra.map(thing).join('、'))}</p>` : ''}${p.got === undefined ? '' : `<p style="font-weight:700">${!p.due ? '支払い済み' : `${yen(p.got)}支払い済み。${p.due > 0 ? `あと${yen(p.due)}` : `${yen(-p.due)}戻ります`}`}</p>`}${isGuest(p.who) ? '<button class="txt" data-a="nameOn">名前を入れると、誰の支払いかが伝わります</button>' : ''}</div>` : ''}
+  const card = (t, v, x) => `<div class="news" style="margin:0 0 18px;padding-bottom:12px"><div class="row"><b>${t}</b><b style="font-size:26px;line-height:1.2">${v}</b></div>${x}</div>`;
+  const note = t => `<p class="note">${esc(t)}</p>`;
+  return `${hand || !m.got.length ? '' : !begun(l) ? card('いまの合計', yen(totalOf(l)), note('1人分の金額は、精算のときに出ます')) : card('あなたの支払い', yen(pay), (m.total ? note(`合計${yen(m.total)}を${m.n}人で割り勘`) : '') + (p?.solo.length ? note(`${m.total ? '割り勘と別：' : ''}${p.solo.map(thing).join('、')}`) : '') + (m.lack.length ? note(`金額がまだの商品が${m.lack.length}品あります`) : '') + (!p || p.got === undefined ? '' : `<p style="font-weight:700">${!p.due ? '支払い済み' : `${yen(p.got)}支払い済み。${p.due > 0 ? `あと${yen(p.due)}` : `${yen(-p.due)}戻ります`}`}</p>`) + (p && isGuest(p.who) ? '<button class="txt" data-a="nameOn">名前を入れると、誰の支払いかが伝わります</button>' : ''))}
   <div class="row"><h2>みんなの注文</h2>${list.length > 5 ? '<button class="txt" data-a="jump" style="margin:-8px 0">商品を追加</button>' : ''}</div>${list.length ? list.map(row).join('') : `<p class="note" style="margin-top:6px">まだ注文はありません。${hand ? '' : 'ほしいものを'}下から追加してください。</p>`}`;
 }
 
@@ -498,7 +508,7 @@ function pending() {
 }
 // すでに入っている品の名前を打ったら、まだ触っていない欄をその品の内容に合わせる
 function sync() {
-  const l = read(view.id), p = pending(), who = (view.who || '').trim(), r = l && (view.hand ? l.reqs.find(x => who === l.me ? x.rid === 'me' : x.who === who) : mineOf(l));
+  const l = read(view.id), p = pending(), r = l && mineOf(l);
   const y = p && live(r?.items || []).find(i => key(i) === key(p)), q = y ? y.q - taken(l, r.rid, key(y)) : 0, on = q > 0, t = form.t;
   if (!t.q) form.q = on ? q : 1; if (!t.out) form.out = on ? y.out : 0;
   if (!t.max) { form.max = on && y.max ? String(y.max) : ''; if (form.max) form.cap = true; }
@@ -510,7 +520,11 @@ function showForm() {
   if (document.activeElement !== $('max')) $('max').value = form.max;
   $('capRow').hidden = !form.cap; document.querySelector('[data-a=cap]').hidden = form.cap; $('nickBox').hidden = !needNick(); $('dup').textContent = form.dup || '';
 }
-function bill(l, ps) { return `${l.place}の精算です。\n\n` + ps.map(p => `${san(p.who)} ${yen(p.sum)}${p.got !== undefined && p.due ? `（${yen(p.got)}受け取り済み、${p.due > 0 ? '残り' + yen(p.due) : yen(-p.due) + 'を返金します'}）` : p.lack ? '（金額未定の商品あり）' : ''}\n${p.things.map(t => '・' + t.replace('金額未入力', '金額未定')).join('\n')}`).join('\n\n') + `\n\nリスト\n${lineUrl(l.id)}`; }
+function bill(l) {
+  const m = sumup(l), ex = peopleOf(l).filter(p => p.solo.length), at = d => `・${label(d)}${d.alt ? `（代わりに${d.alt}）` : ''}${d.q > 1 ? ` ×${d.q}` : ''} ${d.sum || d.free ? yen(d.sum) : '金額未定'}`;
+  return [`${l.place}の精算です。`, m.even.length ? `1人 ${yen(m.each)}\n（合計 ${yen(m.total)} ÷ ${m.n}人）` : '', m.even.length ? `割り勘の商品\n${m.even.map(at).join('\n')}` : '',
+    ex.length ? `${m.even.length ? '割り勘と別に払う分' : '1人ずつの金額'}\n${ex.map(p => `・${san(p.who)} ${p.solo.map(thing).join('、').replace(/金額未入力/g, '金額未定')}${m.even.length || p.solo.length > 1 ? `\n　合わせて ${yen(p.sum)}` : ''}`).join('\n')}` : '', `リスト\n${lineUrl(l.id)}`].filter(Boolean).join('\n\n');
+}
 
 /* ---------- 描く ---------- */
 function draw() {
@@ -522,10 +536,10 @@ function draw() {
 function dueText() { const t = dueAt(); $('dueText').textContent = Number.isNaN(t) ? '日時を指定してください' : t ? dueLabel(t) : ''; }
 function over() {
   const e = $('over'); if (!e) return;
-  const v = digits(shop.price), t = shop.open && !shop.split && todoOf(read(view.id)).find(x => x.k === shop.open);
+  const v = digits(shop.price), t = shop.open && todoOf(read(view.id)).find(x => x.k === shop.open);
   const bad = t ? t.people.filter(p => p.max && v > p.max && shop.n[p.rid]) : [];
   const no = t && shop.alt.trim() ? t.people.filter(p => !p.out && shop.n[p.rid]) : [];
-  e.textContent = [bad.length && bad.map(p => `${san(p.who)}の上限（${yen(p.max)}）`).join('、') + 'を超えています', no.length && no.map(p => san(p.who)).join('、') + 'は、売り切れなら「買わない」を選んでいます', v >= 100000 && `${yen(v)} で間違いないですか`, /[.．]/.test(shop.price) && `小数点以下は切り捨てます（${yen(v)}）`].filter(Boolean).join('。');
+  e.textContent = [bad.length && `上限（${yen(Math.min(...bad.map(p => p.max)))}）を超えています`, no.length && '売り切れなら「買わない」の注文です', v >= 100000 && `${yen(v)} で間違いないですか`, /[.．]/.test(shop.price) && `小数点以下は切り捨てます（${yen(v)}）`].filter(Boolean).join('。');
 }
 // 押したボタンが指の下から動かないように、増えた高さのぶん画面を送る
 function inPlace(sel) {
@@ -551,7 +565,7 @@ const unique = (l, who, rid) => { let w = who, n = 2; while (w === l.me || l.req
 const guest = l => { let n = 1; while (l.reqs.some(r => r.who === '友だち' + n)) n++; return '友だち' + n; };
 function order(p) {
   const id = view.id, rid = meOf(id), who = view.who.trim();
-  const note = mut(id, l => { let r = l.reqs.find(x => x.rid === rid); if (!r) l.reqs.push(r = { rid, who: who ? unique(l, who) : guest(l), t: Date.now(), items: [] }); const x = putItem(r.items, p, taken(l, rid, key(p))); r.items = x.items; return x.note; });
+  const note = mut(id, l => { let r = l.reqs.find(x => x.rid === rid); if (!r) l.reqs.push(r = { rid, who: rid === 'me' ? l.me : who ? unique(l, who) : guest(l), t: Date.now(), items: [] }); const x = putItem(r.items, p, taken(l, rid, key(p))); r.items = x.items; return x.note; });
   view.who = mineOf(read(id)).who; return note;
 }
 // 自分の名前を決める。同じ名前の人がもういるときは、先に本人かどうかを聞く
@@ -568,26 +582,25 @@ const join = to => mut(view.id, l => {
   if (r.rid in l.paid) { if (to !== 'me') l.paid[to] = (l.paid[to] || 0) + l.paid[r.rid]; delete l.paid[r.rid]; }
   l.reqs = l.reqs.filter(x => x !== r);
 });
-function ordered(note, p, typed, redraw) {
-  if (!note) return; const keep = document.activeElement?.id === 'item'; if (typed) { form = blank(); saveForm(); form.dup = '✓ ' + note; }
-  if (redraw) { draw(); if (typed) { showForm(); toAdd(); if (keep) $('item').focus({ preventScroll: true }); } }
-  else { if (typed) { $('item').value = $('nick').value = ''; showForm(); } if ($('nameBox') && !view.naming) $('nameBox').innerHTML = nameHtml(); inPlace('#item'); }
+function ordered(note, p, typed) {
+  if (!note) return; if (typed) { form = blank(); saveForm(); form.dup = '✓ ' + note; $('item').value = $('nick').value = ''; showForm(); }
+  if ($('nameBox') && !view.naming) $('nameBox').innerHTML = nameHtml(); inPlace('#item');
   toast(note); document.querySelector(rowOf(key(p)))?.classList.add('new');
 }
 const toAdd = () => scrollTo(0, Math.max(0, $('add').getBoundingClientRect().top + scrollY - 200)); // 追加欄と、その上の2行ほどが見える位置
+const fix = l => { l.solo = [...new Set(soloOf(l))]; l.n = sumup(l).n; }; // 精算を始めたら人数を残す。友だちの画面にも1人分の金額が出る
 // 個数を変える。増やすのは自分の分、減らすのは自分の分から（なければ、あとから入った注文から）
 function change(k, d) {
   const id = view.id, l = read(id), me = meOf(id), o = wants(l).find(x => x.k === k); if (!o) return refresh();
   const undo = (view.undo ??= {})[k] ??= [], at = (l, rid) => l.reqs.find(r => r.rid === rid)?.items.find(i => key(i) === k && !i.del);
   if (d > 0) {
     const u = undo.pop(), to = o.my || !view.hand ? { rid: me } : [...o.by].sort((a, b) => b.i.t - a.i.t)[0], rid = u?.rid || to?.rid; // 減らした直後なら、減らした人の分に戻す
-    if (u || o.my || view.hand && to) { mut(id, l => { const i = at(l, rid); if (i) i.q = Math.min(99, i.q + 1); else l.reqs.find(r => r.rid === rid)?.items.push({ ...u.i, q: 1, del: false }); }); if (view.hand && rid !== me) toast(`${san(l.reqs.find(r => r.rid === rid).who)}の分を増やしました`); }
+    if (u || o.my || view.hand && to) { mut(id, l => { const i = at(l, rid); if (i) i.q = Math.min(99, i.q + 1); else l.reqs.find(r => r.rid === rid)?.items.push({ ...u.i, q: 1, del: false }); }); }
     else { if (!order({ n: o.i.n, u: o.i.u, q: 1, out: 0, max: 0 })) return; if (!view.naming) $('nameBox').innerHTML = nameHtml(); }
   } else {
     const x = o.by.filter(x => !x.i.del && x.i.q > x.had).sort((a, b) => (b.rid === me) - (a.rid === me) || b.i.t - a.i.t)[0]; if (!x) return;
     undo.push({ rid: x.rid, i: { ...x.i } });
     mut(id, l => { const i = at(l, x.rid); if (--i.q < 1) { const r = l.reqs.find(r => r.rid === x.rid); r.items = r.items.filter(y => y !== i); } });
-    if (x.rid !== me) toast(`${san(x.who)}${view.hand ? 'の' : 'が頼んだ'}分を減らしました`);
   }
   inPlace(rowOf(k));
 }
@@ -619,25 +632,16 @@ const act = {
   share: () => { go('share', { id: view.id }); },
   shop: () => backTo('shop', { id: view.id }),
   settle: () => go('settle', { id: view.id }),
-  self: () => own(view.id) ? go('ask', { id: view.id, hand: true, who: read(view.id).me }) : backTo('ask', { id: view.id }),
+  self: () => own(view.id) ? go('ask', { id: view.id, hand: true, who: '' }) : backTo('ask', { id: view.id }),
   copyUrl: () => copy(urlOf(view.id), 'URLをコピーしました'),
   shareUrl: async () => { try { await navigator.share({ url: urlOf(view.id) }); } catch (e) { if (e.name !== 'AbortError') copy(urlOf(view.id), 'URLをコピーしました'); } },
-  pick: b => { view.other = false; view.who = b.dataset.n; sync(); draw(); },
-  pickOther: () => { view.other = true; view.who = ''; sync(); draw(); $('who').focus(); },
   q: b => { form.t.q = 1; form.q = int(form.q + +b.dataset.d, 1, 99); showForm(); saveForm(); },
   out: b => { form.t.out = 1; form.out = +b.dataset.i; showForm(); saveForm(); },
   cap: () => { form.cap = true; showForm(); $('max').focus(); },
   add: () => {
-    if (view.hand && !view.who.trim()) { toast('名前を入力してください'); return $('who').focus(); }
     if (!formOk(true)) return;
     const { long, ...p } = pending();
-    if (!view.hand) return ordered(order(p), p, true);
-    const l = read(view.id), who = view.who.trim(), note = mut(view.id, l => {
-      const mine = who === l.me; let r = l.reqs.find(x => mine ? x.rid === 'me' : x.who === who && x.rid !== 'me');
-      if (!r) l.reqs.push(r = { rid: mine ? 'me' : 'h' + uid(), who, t: Date.now(), items: [] });
-      const x = putItem(r.items, p, taken(l, r.rid, key(p))); r.items = x.items; return x.note;
-    });
-    const other = view.other; view.other = false; ordered(who === l.me ? note : `${san(who)}の分：${note}`, p, true, other);
+    ordered(order(p), p, true);
   },
   nameOn: () => { view.naming = true; view.nm = isGuest(view.who) ? '' : view.who; $('nameBox').innerHTML = nameHtml(); $('nameBox').scrollIntoView({ block: 'center' }); $('nm').focus({ preventScroll: true }); },
   named: () => {
@@ -658,13 +662,14 @@ const act = {
   jump: () => { $('add').scrollIntoView({ block: 'start' }); $('item').focus({ preventScroll: true }); },
   toggle: b => {
     const k = b.dataset.k, was = shop.open === k, msg = leave(); shop = closed();
-    if (!was) { shop.open = k; shop.price = typed[view.id + k] || ''; todoOf(read(view.id)).find(x => x.k === k).people.forEach(p => { shop.n[p.rid] = p.q; shop.who.push(p.rid); }); }
+    if (!was) { shop.open = k; shop.price = typed[view.id + k] || ''; todoOf(read(view.id)).find(x => x.k === k).people.forEach(p => { shop.n[p.rid] = p.q; }); }
     panelStep(!was); draw(); showNow(); if (msg) toast(msg);
   },
-  cnt: b => { const r = b.dataset.x, p = todoOf(read(view.id)).find(x => x.k === shop.open).people.find(y => y.rid === r); shop.n[r] = Math.min(p.q, Math.max(0, shop.n[r] + +b.dataset.d)); draw(); showNow(); },
+  cnt: b => { // だれの分から数えるかは気にせず、合計の個数だけを変える
+    const ps = todoOf(read(view.id)).find(x => x.k === shop.open).people, sum = ps.reduce((a, p) => a + shop.n[p.rid], 0), up = b.dataset.d > 0, p = up ? ps.find(p => shop.n[p.rid] < p.q) : sum > 1 && [...ps].reverse().find(p => shop.n[p.rid] > 0);
+    if (p) shop.n[p.rid] += up ? 1 : -1; draw(); showNow();
+  },
   rest: b => { shop.rest = b.dataset.v; press('rest', x => x.dataset.v === shop.rest); },
-  split: () => { shop.split = !shop.split; draw(); showNow(); },
-  sw: b => { const r = b.dataset.r; shop.who = shop.who.includes(r) ? shop.who.filter(x => x !== r) : [...shop.who, r]; b.setAttribute('aria-pressed', shop.who.includes(r)); },
   buy: () => finish('in'), sold: () => finish('out'), high: () => finish('high'),
   drop: () => {
     const k = shop.open, n = label(todoOf(read(view.id)).find(x => x.k === k));
@@ -679,8 +684,12 @@ const act = {
     mut(view.id, x => { x.buys = x.buys.filter(y => y.b !== shop.edit); });
     shop = closed(); draw(); toast(gone ? `${label(d)}はキャンセルされているので、リストから消しました` : '買うものに戻しました');
   },
-  paid: b => { const r = b.dataset.r; mut(view.id, l => { const p = peopleOf(l).find(x => x.rid === r); if (l.paid[r] === p.sum || !l.buys.some(x => x.rid === r)) delete l.paid[r]; else l.paid[r] = p.sum; }); draw(); },
-  copyBill: () => { const l = read(view.id); copy(bill(l, peopleOf(l).filter(p => !p.mine)), 'コピーしました'); },
+  paid: b => { const r = b.dataset.r; mut(view.id, l => { fix(l); const p = peopleOf(l).find(x => x.rid === r); if (!p) return; if (l.paid[r] === p.sum) delete l.paid[r]; else l.paid[r] = p.sum; }); draw(); },
+  head: b => { mut(view.id, l => { fix(l); const m = sumup(l); l.n = int(m.n + +b.dataset.d, Math.max(2, m.crew.length + 1), 99); }); draw(); },
+  solo: b => { const k = b.dataset.b; mut(view.id, l => { fix(l); l.solo = l.solo.includes(k) ? l.solo.filter(x => x !== k) : [...l.solo, k]; }); draw(); },
+  soloAll: () => { mut(view.id, l => { fix(l); const m = sumup(l); l.solo = m.even.length ? m.got.map(d => d.b) : []; }); draw(); },
+  sent: () => mut(view.id, fix),
+  copyBill: () => { mut(view.id, fix); copy(bill(read(view.id)), 'コピーしました'); },
   sure: () => { view.sure = true; draw(); scrollTo(0, 1e6); },
   del: () => { const id = view.id; send(id, { '': null }); drop('l.' + id); go('home', {}, 'replace'); toast('リストを削除しました'); }
 };
@@ -696,11 +705,7 @@ function leave() {
 function finish(st) {
   const l0 = read(view.id), t = todoOf(l0).find(x => x.k === shop.open), v = st === 'in' ? digits(shop.price) : 0, b = uid(), free = st === 'in' && !v && !!shop.price.trim(); // 0と打ったら、おごり
   const base = { b, k: t.k, n: t.n, u: t.u, st, t: Date.now() }, rows = [];
-  if (shop.split) {
-    if (shop.who.length < 2) return toast('割り勘する人を2人以上選んでください');
-    const s = shares(v, shop.who), who = r => r === 'me' ? l0.me : l0.reqs.find(x => x.rid === r).who;
-    shop.who.forEach(r => rows.push({ ...base, rid: r, who: who(r), q: t.people.find(p => p.rid === r)?.q || 0, yen: v, sum: s[r], split: shop.who.length, free }));
-  } else {
+  {
     const ps = t.people.filter(p => shop.n[p.rid]); if (!ps.length) return toast('個数を1以上にしてください');
     const alt = st === 'in' ? str(shop.alt, NAME) : '';
     ps.forEach(p => rows.push({ ...base, rid: p.rid, who: p.who, q: shop.n[p.rid], yen: v, sum: v * shop.n[p.rid], free, ...(alt ? { alt } : {}) }));
@@ -719,7 +724,7 @@ app.addEventListener('click', e => {
 });
 app.addEventListener('input', e => {
   const v = e.target.value;
-  ({ item: () => { form.item = v; sync(); }, nick: () => { form.nick = v; sync(); }, max: () => { form.t.max = 1; form.max = v; }, who: () => { view.who = v; sync(); }, nm: () => { view.nm = v; }, price: () => { shop.price = v; over(); }, alt: () => { shop.alt = v; over(); }, at: () => { make.at = v; dueText(); } })[e.target.id]?.();
+  ({ item: () => { form.item = v; sync(); }, nick: () => { form.nick = v; sync(); }, max: () => { form.t.max = 1; form.max = v; }, nm: () => { view.nm = v; }, price: () => { shop.price = v; over(); }, alt: () => { shop.alt = v; over(); }, at: () => { make.at = v; dueText(); } })[e.target.id]?.();
   saveForm();
 });
 // 確定キーではキーボードを閉じるだけ。追加や購入は必ずボタンで
